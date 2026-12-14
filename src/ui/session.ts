@@ -14,8 +14,10 @@ import { sessionCookieName } from '@/server/http/cookies';
  * calls this itself; the layout alone would not protect them. `cache` makes it one lookup per request.
  */
 export const requireSession = cache(async () => {
+  // Reading cookies first makes the page dynamic, so a build never needs the runtime configuration.
+  const jar = await cookies();
   const deps = getDeps();
-  const token = (await cookies()).get(sessionCookieName(deps.env))?.value;
+  const token = jar.get(sessionCookieName(deps.env))?.value;
   const session = token === undefined ? undefined : await findSession(deps, token);
   if (!session) redirect('/sign-in');
   const call: CallContext = {
