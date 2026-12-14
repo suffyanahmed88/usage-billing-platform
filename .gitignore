@@ -1,0 +1,15 @@
+node_modules/
+.next/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+*.log
+
+# Local configuration. Only the example file is committed.
+.env
+.env.*
+!.env.example
+
+.DS_Store
+.idea/
+.vscode/
