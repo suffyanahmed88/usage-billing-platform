@@ -73,11 +73,17 @@ export async function getCustomerBalances(
   customerId: string,
 ): Promise<CustomerBalance[]> {
   authorize(call.actor, 'invoices:read');
-  return withTenant(deps.db, call.organizationId, async (scope) =>
-    (await sumBalances(scope, customerId))
-      .filter((row) => row.amountMinor !== 0n)
-      .map((row) => ({ ...row, currency: parseCurrency(row.currency) })),
-  );
+  return withTenant(deps.db, call.organizationId, (scope) => loadBalances(scope, customerId));
+}
+
+/** Also used by the customer portal, with its own narrower scope. */
+export async function loadBalances(
+  scope: TenantScope,
+  customerId: string,
+): Promise<CustomerBalance[]> {
+  return (await sumBalances(scope, customerId))
+    .filter((row) => row.amountMinor !== 0n)
+    .map((row) => ({ ...row, currency: parseCurrency(row.currency) }));
 }
 
 async function sumBalances({ tx, organizationId }: TenantScope, customerId: string) {
