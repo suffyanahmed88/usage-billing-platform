@@ -11,6 +11,7 @@ import {
 import { getInvoice } from '@/server/invoicing/invoice-queries';
 import { voidInvoice } from '@/server/invoicing/invoices';
 import { collectInvoice, resumeAttempt } from '@/server/payments/collect';
+import { listPaymentReviews, resolvePaymentReview } from '@/server/payments/reviews';
 import { completeFakeSetup } from '@/server/payments/fake-checkout';
 import { signFakeEvent, type FakeEvent } from '@/server/payments/fake-provider';
 import { ProviderUnavailableError } from '@/server/payments/provider';
@@ -297,6 +298,26 @@ describe('webhooks', () => {
     const second = await pendingAttempt();
     expect(await deliver(event({ attemptId: second, amountMinor: '1' }))).toBe('needs_review');
     expect((await invoice()).paymentStatus).toBe('processing');
+
+    const reviews = () => listPaymentReviews(deps, f.tenant.call);
+    expect(await reviews()).toMatchObject([
+      { attemptId: first, invoiceId, reason: 'other_payment', reportedAmountMinor: 4900n },
+      { attemptId: second, invoiceId, reason: 'amount_mismatch', reportedAmountMinor: 1n },
+    ]);
+    const other = await createBillingFixture(deps, '2027-02-01T00:00:00Z');
+    expect(await listPaymentReviews(deps, other.tenant.call)).toEqual([]);
+    await expect(resolvePaymentReview(deps, other.tenant.call, first)).rejects.toThrow(
+      code('not_found'),
+    );
+    const member = { ...f.tenant.call, actor: { type: 'user', id: 'x', role: 'member' } as const };
+    await expect(resolvePaymentReview(deps, member, first)).rejects.toThrow(code('forbidden'));
+
+    // The other payment turns out to be correct, and a person settles the double one.
+    expect(await deliver(event({ attemptId: second }))).toBe('applied');
+    expect(await reviews()).toMatchObject([{ attemptId: first }]);
+    await resolvePaymentReview(deps, f.tenant.call, first);
+    expect(await deliver(event({ attemptId: first }))).toBe('needs_review');
+    expect(await reviews()).toEqual([]);
   });
 
   it('cannot reach an attempt through another organisation', async () => {

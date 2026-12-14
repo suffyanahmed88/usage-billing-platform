@@ -8,6 +8,7 @@ import { moveSurplusToBalance } from '../invoicing/customer-balance';
 import { lockInvoice } from '../invoicing/invoices';
 import { findAccount } from './accounts';
 import { ProviderRejectedError, ProviderUnavailableError, type ChargeState } from './provider';
+import { requestReview } from './reviews';
 
 const FIRST_CHECK_MS = 2 * 60_000;
 const MAX_CHECK_DELAY_MS = 60 * 60_000;
@@ -270,6 +271,16 @@ export async function applyChargeState(
         deps.logger.error(
           { requestId: call.requestId, attemptId, matches, otherAttempt: other?.id },
           'payment needs review',
+        );
+        await requestReview(
+          scope,
+          attemptId,
+          {
+            reason: !matches ? 'amount_mismatch' : other ? 'other_payment' : 'invoice_not_open',
+            amountMinor: state.amountMinor,
+            currency: state.currency,
+          },
+          now,
         );
         if (attempt.status === 'pending') {
           await update

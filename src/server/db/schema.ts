@@ -188,6 +188,17 @@ export interface PaymentAttempts {
   status: Generated<string>;
 }
 
+export interface PaymentReviews {
+  created_at: Date;
+  organization_id: string;
+  payment_attempt_id: string;
+  reason: string;
+  reported_amount_minor: bigint;
+  reported_currency: string;
+  resolved_at: Date | null;
+  resolved_by: string | null;
+}
+
 export interface Plans {
   created_at: Generated<Date>;
   id: Generated<string>;
@@ -307,6 +318,7 @@ export interface DB {
   organizations: Organizations;
   payment_accounts: PaymentAccounts;
   payment_attempts: PaymentAttempts;
+  payment_reviews: PaymentReviews;
   plan_versions: PlanVersions;
   plans: Plans;
   portal_sessions: PortalSessions;
