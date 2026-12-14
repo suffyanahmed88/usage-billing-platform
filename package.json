@@ -13,7 +13,7 @@
     "build": "next build",
     "start": "next start --port 3200",
     "worker": "tsx --env-file-if-exists=.env src/worker/main.ts",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "next typegen && eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "next typegen && tsc --noEmit",
