@@ -2,21 +2,16 @@
 
 import { useActionState } from 'react';
 import { FormError } from '@/ui/form-error';
-import { changePlanAction } from './actions';
+import type { FormAction } from '@/ui/form-state';
 
 export function ChangePlanForm({
-  customerId,
-  subscriptionId,
+  action,
   plans,
 }: {
-  customerId: string;
-  subscriptionId: string;
+  action: FormAction;
   plans: { versionId: string; label: string }[];
 }) {
-  const [state, submit, pending] = useActionState(
-    changePlanAction.bind(null, customerId, subscriptionId),
-    null,
-  );
+  const [state, submit, pending] = useActionState(action, null);
   return (
     <form action={submit}>
       <FormError state={state} />

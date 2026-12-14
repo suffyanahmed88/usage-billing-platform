@@ -12,7 +12,7 @@ import { PaymentHistory } from '@/ui/billing/payment-history';
 import { formatDate } from '@/ui/format';
 import { orNotFound, requireSession } from '@/ui/session';
 import { PaymentStatusBadge } from '@/ui/status-badge';
-import { collectInvoiceAction } from './actions';
+import { collectInvoiceAction, issueCreditNoteAction } from './actions';
 import { CreditNoteForm } from './credit-note-form';
 
 export const metadata: Metadata = { title: 'Invoice' };
@@ -88,8 +88,8 @@ function CreditNotes({ invoice, canIssue }: { invoice: Invoice; canIssue: boolea
       {canIssue && creditable.length > 0 && (
         <CreditNoteForm
           key={key}
-          idempotencyKey={key}
-          invoiceId={invoice.id}
+          // The key is created with the page, so sending the form twice issues one credit note.
+          action={issueCreditNoteAction.bind(null, invoice.id, key)}
           currency={invoice.currency}
           lines={creditable.map(({ line, left }) => ({
             id: line.id,

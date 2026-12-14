@@ -2,30 +2,25 @@
 
 import { startTransition, useActionState } from 'react';
 import { FormError } from '@/ui/form-error';
-import { issueCreditNoteAction } from './actions';
+import type { FormAction } from '@/ui/form-state';
 
 export function CreditNoteForm({
-  invoiceId,
-  idempotencyKey,
+  action,
   currency,
   lines,
 }: {
-  invoiceId: string;
-  /** Created with the page, so sending the form twice issues one credit note. */
-  idempotencyKey: string;
+  action: FormAction;
   currency: string;
   lines: { id: string; label: string; available: string }[];
 }) {
-  const [state, submit, pending] = useActionState(
-    issueCreditNoteAction.bind(null, invoiceId, idempotencyKey),
-    null,
-  );
+  const [state, submit, pending] = useActionState(action, null);
   return (
     <details>
       <summary>Issue a credit note</summary>
       <form
+        action={submit}
         onSubmit={(event) => {
-          // Passing the action to the form instead would clear every field after an error.
+          // Letting React run the form's action would clear every field after an error.
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           startTransition(() => submit(form));

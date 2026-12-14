@@ -14,7 +14,7 @@ import { InvoiceTable } from '@/ui/billing/invoice-table';
 import { UsagePanel } from '@/ui/billing/usage-panel';
 import { formatDate } from '@/ui/format';
 import { orNotFound, requireSession } from '@/ui/session';
-import { startPaymentSetupAction } from './actions';
+import { changePlanAction, startPaymentSetupAction } from './actions';
 import { ChangePlanForm } from './change-plan-form';
 
 export const metadata: Metadata = { title: 'Customer' };
@@ -56,8 +56,7 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
         {usage && otherPlans.length > 0 && (
           <ChangePlanForm
             key={usage.plan.id}
-            customerId={customer.id}
-            subscriptionId={usage.subscriptionId}
+            action={changePlanAction.bind(null, customer.id, usage.subscriptionId)}
             plans={otherPlans}
           />
         )}
