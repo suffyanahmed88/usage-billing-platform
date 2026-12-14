@@ -10,6 +10,8 @@ import type { FakePaymentMethod } from '@/server/payments/fake-provider';
 import { ingestUsage, type UsageEventInput } from '@/server/usage/ingest';
 import { createTenant, type TestTenant } from './app';
 
+const METER = 'api_calls';
+
 export interface BillingFixture {
   tenant: TestTenant;
   /** Calls made with an API key of the same organisation. */
@@ -29,23 +31,34 @@ export async function createBillingFixture(
   startsAt: string,
 ): Promise<BillingFixture> {
   const tenant = await createTenant(deps);
-  const meter = await createMeter(deps, tenant.call, {
-    key: 'api_calls',
+  const { id: meterId } = await createMeter(deps, tenant.call, {
+    key: METER,
     name: 'API calls',
     unit: 'call',
   });
+  return addCustomer(deps, { tenant, meterId }, startsAt, { name: 'customer-1', plan: 'Pro' });
+}
+
+/** Another customer of the same organisation, on a plan of their own. */
+export async function addCustomer(
+  deps: AppDeps,
+  { tenant, meterId }: Pick<BillingFixture, 'tenant' | 'meterId'>,
+  startsAt: string,
+  options: { name: string; plan: string; email?: string },
+): Promise<BillingFixture> {
   const plan = await createPlan(deps, tenant.call, {
-    name: 'Pro',
+    name: options.plan,
     currency: 'USD',
     interval: 'month',
     prices: [
       { name: 'Base fee', pricing: { model: 'flat', amount: '4900' } },
-      { name: 'API calls', meterId: meter.id, pricing: { model: 'per_unit', unitAmount: '1' } },
+      { name: 'API calls', meterId, pricing: { model: 'per_unit', unitAmount: '1' } },
     ],
   });
   const customer = await createCustomer(deps, tenant.call, {
-    externalId: 'customer-1',
+    externalId: options.name,
     name: 'Example Customer',
+    email: options.email,
   });
   const subscription = await createSubscription(deps, tenant.call, {
     customerId: customer.id,
@@ -60,7 +73,7 @@ export async function createBillingFixture(
   return {
     tenant,
     ingestCall,
-    meterId: meter.id,
+    meterId,
     planVersionId: plan.latestVersion.id,
     customerId: customer.id,
     customerExternalId: customer.externalId,
@@ -68,7 +81,7 @@ export async function createBillingFixture(
     event: (overrides = {}) => ({
       eventId: randomUUID(),
       customerId: customer.externalId,
-      meter: meter.key,
+      meter: METER,
       quantity: '1',
       occurredAt: deps.now(),
       ...overrides,

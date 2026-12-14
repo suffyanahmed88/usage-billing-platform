@@ -32,6 +32,26 @@ export function withTenant<T>(
 }
 
 /**
+ * Runs `work` for the customer portal, as the `billing_portal` role. Its policies show only what belongs
+ * to this one customer, it cannot read internal columns, and it cannot write. The functions that load
+ * invoices and usage for staff therefore also work here, but see less.
+ */
+export function withCustomer<T>(
+  db: Database,
+  { organizationId, customerId }: { organizationId: string; customerId: string },
+  work: (scope: TenantScope) => Promise<T>,
+): Promise<T> {
+  return db.transaction().execute(async (tx) => {
+    await sql`
+      select set_config('app.organization_id', ${organizationId}, true),
+             set_config('app.customer_id', ${customerId}, true),
+             set_config('role', 'billing_portal', true)
+    `.execute(tx);
+    return work({ tx, organizationId } as TenantScope);
+  });
+}
+
+/**
  * For work that starts without a tenant, such as a webhook, and must commit together with a tenant
  * change. Switches an open system transaction into the organisation for the duration of `work`. If
  * `work` fails, the transaction must be rolled back.

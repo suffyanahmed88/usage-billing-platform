@@ -70,6 +70,7 @@ Rules that the database enforces, whatever the application does:
 
 | Rule                                                                                | Mechanism                                                     |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| The portal shows one customer, read-only                                            | Second role with its own policies and column grants           |
 | Rows are visible only to their organisation                                         | Row-level security on every tenant table                      |
 | A row cannot reference another organisation's row                                   | Foreign keys that include `organization_id`                   |
 | Published plan versions and their prices never change                               | Triggers                                                      |
@@ -95,6 +96,22 @@ API key, never from request input.
 A few queries run outside a tenant because the tenant is not known yet: sign-in, session and API key lookups, the
 worker's four scans for due work, and the record of received webhook events. A webhook is verified first, and its changes
 are then made inside the tenant that we stored with the charge at the provider. [ADR 0001](adr/0001-sql-first-data-layer-with-row-level-security.md) covers the trade-offs.
+
+### Customers within a tenant
+
+The customer portal reads through `withCustomer`, which switches to a second role, `billing_portal`. Its policies show one
+customer of one organisation, in every table and also in queries without any filter:
+
+- issued invoices with their lines, payments and credit notes, but no drafts
+- the customer's own usage, balance and subscription
+- only the plans and prices that this customer has or had, because others may have negotiated different ones
+
+The role cannot write. Column grants hide what is internal: the reason for voiding an invoice, decline codes, external
+IDs and everything that identifies the customer at the payment provider. It has no access to the audit log. The reason
+on a credit note is visible, and the staff form says so.
+
+`EXPLAIN` with 100,000 synthetic events and 50,000 invoices confirmed that usage and invoice lists still use their
+indexes under these policies.
 
 ## From usage to invoice
 
