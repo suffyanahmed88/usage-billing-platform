@@ -13,7 +13,6 @@ const tiers = [
   { upTo: null, unitAmount: '0.5', flatAmount: '0' },
 ];
 const graduated: UsagePricing = { model: 'graduated', tiers };
-const volume: UsagePricing = { model: 'volume', tiers };
 
 describe('per-unit pricing', () => {
   it('rounds once on the total, not per unit', () => {
@@ -40,16 +39,6 @@ describe('tier boundaries', () => {
     expect(amountFor(graduated, quantity)).toBe(expected);
   });
 
-  it.each([
-    ['0', 0n],
-    ['1000', 2000n],
-    ['1001', 1001n],
-    ['5000', 5000n],
-    ['5002', 2501n],
-  ])('volume: %s units', (quantity, expected) => {
-    expect(amountFor(volume, quantity)).toBe(expected);
-  });
-
   it('charges a tier flat amount only once usage enters that tier', () => {
     const withFees: UsagePricing = {
       model: 'graduated',
@@ -61,7 +50,6 @@ describe('tier boundaries', () => {
     expect(amountFor(withFees, '0')).toBe(0n);
     expect(amountFor(withFees, '10')).toBe(500n);
     expect(amountFor(withFees, '11')).toBe(601n);
-    expect(amountFor({ ...withFees, model: 'volume' }, '11')).toBe(111n);
   });
 });
 
@@ -104,29 +92,26 @@ describe('rating properties', () => {
 
   it('the tier breakdown accounts for the whole quantity and the whole amount', () => {
     fc.assert(
-      fc.property(
-        tierList,
-        fc.constantFrom('graduated' as const, 'volume' as const),
-        quantity,
-        (list, model, units) => {
-          const rated = rateUsage({ model, tiers: list }, ExactDecimal.parse(String(units)));
-          const sum = (key: 'quantity' | 'amount') =>
-            rated.tiers.reduce((acc, t) => acc.add(ExactDecimal.parse(t[key])), ExactDecimal.ZERO);
-          expect(sum('quantity').toString()).toBe(String(units));
-          expect(sum('amount').roundToInteger()).toBe(rated.amountMinor);
-        },
-      ),
+      fc.property(tierList, quantity, (list, units) => {
+        const rated = rateUsage(
+          { model: 'graduated', tiers: list },
+          ExactDecimal.parse(String(units)),
+        );
+        const sum = (key: 'quantity' | 'amount') =>
+          rated.tiers.reduce((acc, t) => acc.add(ExactDecimal.parse(t[key])), ExactDecimal.ZERO);
+        expect(sum('quantity').toString()).toBe(String(units));
+        expect(sum('amount').roundToInteger()).toBe(rated.amountMinor);
+      }),
     );
   });
 
-  it('every model agrees when there is only one tier without a flat amount', () => {
+  it('graduated equals per-unit pricing when there is a single tier without a flat amount', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 10 ** 6 }), quantity, (price, units) => {
         const unitAmount = ExactDecimal.fromInteger(BigInt(price)).shift(-3).toString();
         const single = [{ upTo: null, unitAmount, flatAmount: '0' }];
         const expected = amountFor({ model: 'per_unit', unitAmount }, String(units));
         expect(amountFor({ model: 'graduated', tiers: single }, String(units))).toBe(expected);
-        expect(amountFor({ model: 'volume', tiers: single }, String(units))).toBe(expected);
       }),
     );
   });

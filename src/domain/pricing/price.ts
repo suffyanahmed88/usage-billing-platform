@@ -58,7 +58,6 @@ const tiers = z
 export const usagePricingSchema = z.discriminatedUnion('model', [
   z.strictObject({ model: z.literal('per_unit'), unitAmount: nonNegativeDecimal }),
   z.strictObject({ model: z.literal('graduated'), tiers }),
-  z.strictObject({ model: z.literal('volume'), tiers }),
 ]);
 
 export const flatPricingSchema = z.strictObject({
