@@ -161,21 +161,21 @@ explains the design and what it leaves open.
 
 ## Billing rules
 
-| Topic         | Rule                                                                                                                         |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Money         | Integer minor units plus currency. Unit prices are exact decimals in minor units (12 places)                                 |
-| Rounding      | Once per invoice line, half away from zero. The total is the sum of the lines                                                |
-| Timezone      | All periods are in UTC                                                                                                       |
-| Periods       | Half-open `[start, end)`. An event exactly at `end` belongs to the next period                                               |
-| Month ends    | Boundaries come from the original start date: 31 Jan, 28 or 29 Feb, 31 Mar. 29 Feb yearly: 28 Feb, then 29 Feb in leap years |
-| Arrears       | Fixed fees and usage are both invoiced when the period ends                                                                  |
-| Tiers         | Graduated. Upper bounds are inclusive. A tier's flat amount applies once usage enters that tier                              |
-| Zero usage    | Costs nothing and appears as a line                                                                                          |
-| Grace time    | A period closes 60 minutes after it ends, so delayed events still count                                                      |
-| Late events   | Events for a closed period are billed in the open period, at its prices, and shown as late on the invoice                    |
-| Rejected time | Events older than 35 days, or more than 5 minutes in the future                                                              |
-| Cancellation  | Takes effect at the end of the current period. Later usage is stored but not billed                                          |
-| Event retries | Same ID and content: `duplicate`. Same ID, other content: `event_id_conflict`, original kept                                 |
+| Topic         | Rule                                                                                                                                                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money         | Integer minor units plus currency. Unit prices are exact decimals in minor units (12 places)                                                                                                                                        |
+| Rounding      | Once per invoice line, half away from zero. The total is the sum of the lines                                                                                                                                                       |
+| Timezone      | All periods are in UTC                                                                                                                                                                                                              |
+| Periods       | Half-open `[start, end)`. An event exactly at `end` belongs to the next period                                                                                                                                                      |
+| Month ends    | Boundaries come from the original start date: 31 Jan, 28 or 29 Feb, 31 Mar. 29 Feb yearly: 28 Feb, then 29 Feb in leap years                                                                                                        |
+| Arrears       | Fixed fees and usage are both invoiced when the period ends                                                                                                                                                                         |
+| Tiers         | Graduated: each unit at the price of its own tier. Volume: all units at the price of the tier the total reaches, so a total can drop at a boundary. Upper bounds are inclusive. A flat amount is charged for each tier that is used |
+| Zero usage    | Costs nothing and appears as a line                                                                                                                                                                                                 |
+| Grace time    | A period closes 60 minutes after it ends, so delayed events still count                                                                                                                                                             |
+| Late events   | Events for a closed period are billed in the open period, at its prices, and shown as late on the invoice                                                                                                                           |
+| Rejected time | Events older than 35 days, or more than 5 minutes in the future                                                                                                                                                                     |
+| Cancellation  | Takes effect at the end of the current period. Later usage is stored but not billed                                                                                                                                                 |
+| Event retries | Same ID and content: `duplicate`. Same ID, other content: `event_id_conflict`, original kept                                                                                                                                        |
 
 ## Limits and defaults
 

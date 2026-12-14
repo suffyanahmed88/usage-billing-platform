@@ -18,12 +18,12 @@ export function PlanForm({ meters, currencies }: { meters: MeterOption[]; curren
   const [usage, setUsage] = useState<UsagePrice[]>([]);
   const unused = meters.filter((meter) => !usage.some((price) => price.meterId === meter.id));
 
-  const setTiers = (meterId: string, change: (tiers: UsagePrice['tiers']) => UsagePrice['tiers']) =>
+  const updatePrice = (meterId: string, change: (price: UsagePrice) => Partial<UsagePrice>) =>
     setUsage((prices) =>
-      prices.map((price) =>
-        price.meterId === meterId ? { ...price, tiers: change(price.tiers) } : price,
-      ),
+      prices.map((price) => (price.meterId === meterId ? { ...price, ...change(price) } : price)),
     );
+  const setTiers = (meterId: string, change: (tiers: UsagePrice['tiers']) => UsagePrice['tiers']) =>
+    updatePrice(meterId, (price) => ({ tiers: change(price.tiers) }));
 
   return (
     <form
@@ -80,6 +80,23 @@ export function PlanForm({ meters, currencies }: { meters: MeterOption[]; curren
       {usage.map((price) => (
         <fieldset key={price.meterId}>
           <legend>{price.meterName}</legend>
+          {price.tiers.length > 1 && (
+            <div className="field">
+              <label htmlFor={`${price.meterId}-model`}>How tiers apply</label>
+              <select
+                id={`${price.meterId}-model`}
+                value={price.tierModel}
+                onChange={(event) =>
+                  updatePrice(price.meterId, () => ({
+                    tierModel: event.target.value as UsagePrice['tierModel'],
+                  }))
+                }
+              >
+                <option value="graduated">Graduated: each unit at the price of its own tier</option>
+                <option value="volume">Volume: all units at the price of the tier reached</option>
+              </select>
+            </div>
+          )}
           {price.tiers.map((tier, index) => {
             const isLast = index === price.tiers.length - 1;
             const id = `${price.meterId}-${index}`;
@@ -167,6 +184,7 @@ export function PlanForm({ meters, currencies }: { meters: MeterOption[]; curren
                   {
                     meterId: meter.id,
                     meterName: meter.name,
+                    tierModel: 'graduated',
                     tiers: [{ upTo: '', unitPrice: '' }],
                   },
                 ])

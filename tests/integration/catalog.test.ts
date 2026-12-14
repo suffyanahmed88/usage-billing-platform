@@ -60,6 +60,21 @@ describe('plans', () => {
     expect(listed.items.find((p) => p.id === plan.id)?.latestVersion.id).toBe(second.id);
   });
 
+  it('stores volume tiers', async () => {
+    const pricing = {
+      model: 'volume' as const,
+      tiers: [
+        { upTo: '1000', unitAmount: '2', flatAmount: '100' },
+        { upTo: null, unitAmount: '1.5', flatAmount: '0' },
+      ],
+    };
+    const { latestVersion } = await createPlan(deps, tenant.call, {
+      ...planInput('Volume'),
+      prices: [{ name: 'API calls', meterId, pricing }],
+    });
+    expect(latestVersion.prices).toMatchObject([{ meterId, pricing }]);
+  });
+
   it('gives concurrent new versions distinct, consecutive numbers', async () => {
     const plan = await createPlan(deps, tenant.call, planInput('Concurrent'));
     const { currency, interval, prices } = planInput('');

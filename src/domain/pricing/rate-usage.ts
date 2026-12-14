@@ -22,6 +22,8 @@ export interface RatedUsage {
  * Prices a total quantity. Tier upper bounds are inclusive:
  * - per unit: quantity x unit price
  * - graduated: each slice of the quantity is charged at the price of the tier it falls in
+ * - volume: the whole quantity is charged at the price of the tier that the total falls in, so the
+ *   amount can drop when usage crosses into a cheaper tier
  * Zero usage costs nothing, including tier flat amounts.
  */
 export function rateUsage(pricing: UsagePricing, quantity: ExactDecimal): RatedUsage {
@@ -35,6 +37,8 @@ export function rateUsage(pricing: UsagePricing, quantity: ExactDecimal): RatedU
     }
     case 'graduated':
       return total(graduatedTiers(pricing.tiers, quantity));
+    case 'volume':
+      return total([volumeTier(pricing.tiers, quantity)]);
   }
 }
 
@@ -53,6 +57,16 @@ function graduatedTiers(tiers: readonly PriceTier[], quantity: ExactDecimal): Ex
     from = upTo;
   }
   return rated;
+}
+
+function volumeTier(tiers: readonly PriceTier[], quantity: ExactDecimal): ExactTier {
+  let from = ExactDecimal.ZERO;
+  for (const tier of tiers) {
+    const upTo = tier.upTo === null ? null : ExactDecimal.parse(tier.upTo);
+    if (upTo === null || quantity.compare(upTo) <= 0) return priceTier(tier, from, quantity);
+    from = upTo;
+  }
+  throw new Error('the last tier must be unbounded');
 }
 
 function priceTier(tier: PriceTier, from: ExactDecimal, quantity: ExactDecimal): ExactTier {

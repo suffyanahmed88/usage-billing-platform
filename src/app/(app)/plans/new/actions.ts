@@ -21,6 +21,7 @@ const formSchema = z.strictObject({
       z.strictObject({
         meterId: z.uuid(),
         meterName: z.string().max(100),
+        tierModel: z.enum(['graduated', 'volume']),
         tiers: z
           .array(z.strictObject({ upTo: z.string().max(40), unitPrice: z.string().max(40) }))
           .min(1)
@@ -38,7 +39,12 @@ export async function createPlanAction(
   const { deps, call } = await requireSession();
   try {
     const form = validate(formSchema, input);
-    const toPlanPrice = ({ meterId, meterName, tiers }: PlanFormInput['usage'][number]) => {
+    const toPlanPrice = ({
+      meterId,
+      meterName,
+      tierModel,
+      tiers,
+    }: PlanFormInput['usage'][number]) => {
       const [first] = tiers;
       const isFlatRate = tiers.length === 1 && first !== undefined;
       return {
@@ -50,7 +56,7 @@ export async function createPlanAction(
               unitAmount: unitPriceToMinor(first.unitPrice, form.currency),
             }
           : {
-              model: 'graduated' as const,
+              model: tierModel,
               tiers: tiers.map((tier, index) => ({
                 upTo: index === tiers.length - 1 ? null : tier.upTo,
                 unitAmount: unitPriceToMinor(tier.unitPrice, form.currency),

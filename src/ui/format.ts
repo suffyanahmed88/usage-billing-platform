@@ -28,6 +28,7 @@ export function describePricing(
     case 'per_unit':
       return [perUnit(pricing.unitAmount)];
     case 'graduated':
+    case 'volume':
       return pricing.tiers.map((tier, index) => {
         const previous = pricing.tiers[index - 1]?.upTo;
         const range = tier.upTo
@@ -37,7 +38,8 @@ export function describePricing(
             : 'any amount';
         const fee =
           tier.flatAmount === '0' ? '' : ` + ${formatMoney(BigInt(tier.flatAmount), currency)}`;
-        return `${range}: ${perUnit(tier.unitAmount)}${fee}`;
+        const scope = pricing.model === 'volume' ? ' for all units' : '';
+        return `${range}: ${perUnit(tier.unitAmount)}${scope}${fee}`;
       });
   }
 }
