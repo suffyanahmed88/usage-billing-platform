@@ -31,6 +31,8 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
 export type Actor =
   | { type: 'user'; id: string; role: Role }
   | { type: 'api_key'; id: string }
+  /** Someone in the customer portal. The portal has its own functions, so no permission applies. */
+  | { type: 'customer'; id: string }
   | { type: 'system'; id: string };
 
 export function can(actor: Actor, permission: Permission): boolean {
@@ -39,6 +41,8 @@ export function can(actor: Actor, permission: Permission): boolean {
       return ROLE_PERMISSIONS[actor.role].includes(permission);
     case 'api_key':
       return permission === 'usage:write';
+    case 'customer':
+      return false;
     case 'system':
       return true;
   }

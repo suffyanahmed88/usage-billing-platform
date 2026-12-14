@@ -206,6 +206,22 @@ export interface PlanVersions {
   version: number;
 }
 
+export interface PortalSessions {
+  created_at: Date;
+  customer_id: string;
+  expires_at: Date;
+  organization_id: string;
+  token_hash: Buffer;
+}
+
+export interface PortalSignInLinks {
+  created_at: Date;
+  customer_id: string;
+  expires_at: Date;
+  organization_id: string;
+  token_hash: Buffer;
+}
+
 export interface Prices {
   id: Generated<string>;
   meter_id: string | null;
@@ -293,6 +309,8 @@ export interface DB {
   payment_attempts: PaymentAttempts;
   plan_versions: PlanVersions;
   plans: Plans;
+  portal_sessions: PortalSessions;
+  portal_sign_in_links: PortalSignInLinks;
   prices: Prices;
   sessions: Sessions;
   subscription_plan_changes: SubscriptionPlanChanges;

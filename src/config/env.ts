@@ -14,6 +14,7 @@ const schema = z
       .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
       .default('info'),
     SIGN_IN_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
+    PORTAL_LINK_RATE_LIMIT: z.coerce.number().int().min(1).default(5),
     INGEST_RATE_LIMIT: z.coerce.number().int().min(1).default(600),
     USAGE_MAX_EVENT_AGE_DAYS: z.coerce.number().int().min(1).max(365).default(35),
     USAGE_MAX_FUTURE_SKEW_SECONDS: z.coerce.number().int().min(0).max(3600).default(300),
