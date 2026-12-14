@@ -76,7 +76,6 @@ function CreditNotes({ invoice, canIssue }: { invoice: Invoice; canIssue: boolea
   const creditable = invoice.lines
     .map((line) => ({ line, left: line.amountMinor - (credited.get(line.id) ?? 0n) }))
     .filter(({ left }) => left > 0n);
-  const key = randomUUID();
   return (
     <section className="card" aria-labelledby="credits-heading">
       <h2 id="credits-heading">Credit notes</h2>
@@ -87,9 +86,10 @@ function CreditNotes({ invoice, canIssue }: { invoice: Invoice; canIssue: boolea
       )}
       {canIssue && creditable.length > 0 && (
         <CreditNoteForm
-          key={key}
-          // The key is created with the page, so sending the form twice issues one credit note.
-          action={issueCreditNoteAction.bind(null, invoice.id, key)}
+          // Starts empty again after a credit note was issued, but not after an error.
+          key={invoice.creditNotes.length}
+          // The idempotency key comes with the page, so sending the form twice issues one credit note.
+          action={issueCreditNoteAction.bind(null, invoice.id, randomUUID())}
           currency={invoice.currency}
           lines={creditable.map(({ line, left }) => ({
             id: line.id,

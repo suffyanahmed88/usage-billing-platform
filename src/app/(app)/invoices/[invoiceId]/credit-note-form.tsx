@@ -15,7 +15,7 @@ export function CreditNoteForm({
 }) {
   const [state, submit, pending] = useActionState(action, null);
   return (
-    <details>
+    <details open={state !== null}>
       <summary>Issue a credit note</summary>
       <form
         action={submit}
