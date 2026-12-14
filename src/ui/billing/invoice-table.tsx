@@ -17,7 +17,7 @@ export function InvoiceTable({
     return <p className="muted">No invoices yet. The first one is issued when a period ends.</p>;
   }
   return (
-    <DataTable label="Invoices">
+    <DataTable label="List of invoices">
       <thead>
         <tr>
           <th scope="col">Invoice</th>

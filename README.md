@@ -26,14 +26,17 @@ Built with Next.js, TypeScript, PostgreSQL and Redis.
 - **Payments:** automatic collection with a limited number of retries, protection against double charges, and signed,
   deduplicated webhooks. Paid status is derived from payment records.
 - **Money:** integers and exact decimals only, rounded once per invoice line.
+- **Customer portal:** customers sign in with a single-use link and see their own usage, invoices, payments, credit
+  notes and balance. The database separates customers of the same business from each other.
 - **Interface:** sign-in, plan list and creation, customer pages with live usage, estimated charges and invoices, and
   payment history per invoice.
 
 Start with [docs/architecture.md](docs/architecture.md) for the data model, concurrency design, billing rules and limits.
 The decision records cover the [data layer](docs/adr/0001-sql-first-data-layer-with-row-level-security.md),
 [money](docs/adr/0002-exact-money-and-one-rounding-point.md),
-[payments](docs/adr/0003-payments-without-double-charging.md) and
-[credit notes](docs/adr/0004-credit-notes-and-customer-balance.md).
+[payments](docs/adr/0003-payments-without-double-charging.md),
+[credit notes](docs/adr/0004-credit-notes-and-customer-balance.md) and
+[portal access](docs/adr/0005-customer-portal-access.md).
 
 ## Run it
 
@@ -88,6 +91,14 @@ worker running, open Fabrikam and choose **Add payment method**. The fake provid
 behave: succeed, get declined, take 30 seconds, or succeed while the answer gets lost. The open invoices are
 collected within about a minute.
 
+### Try the customer portal
+
+Open a customer, choose **Show a sign-in link** and open the link. The customer can also ask for one at
+`/portal/sign-in`, for example as `billing@northwind.example.test`. It then waits on the customer's page for you.
+
+Sending links by email is **not built**. Outside production the customer's page stands in for the mailbox. With
+`APP_ENV=production` nobody can sign in to the portal until a delivery is added in `src/server/portal/link-delivery.ts`.
+
 ### Use Stripe test mode
 
 > The Stripe adapter is tested against a local HTTP server that imitates Stripe and against signed webhook fixtures. It
@@ -117,6 +128,8 @@ RFC 9457 with a stable `code` and a `request_id`.
 | `POST /subscriptions`                          | Subscribe a customer to a plan version             |
 | `POST /subscriptions/{id}/change-plan`         | Switch plans now, with proration                   |
 | `POST /subscriptions/{id}/cancel`              | Cancel at the end of the period                    |
+| `POST /customers/{id}/portal-link`             | Send a portal sign-in link to the customer         |
+| `DELETE /customers/{id}/portal-sessions`       | End the customer's portal access                   |
 | `GET /invoices`, `GET /invoices/{id}`          | Invoices, optionally filtered with `?customer_id=` |
 | `POST /invoices/{id}/void`                     | Void a finalised invoice                           |
 | `POST /invoices/{id}/credit-notes`             | Credit invoice lines, with an idempotency key      |
@@ -142,6 +155,8 @@ The tests include property-based checks of rating, rounding, proration and perio
 PostgreSQL and Redis and cover tenant isolation, retried and late events, concurrent invoice generation, ingestion
 racing with a period close, and attempts to change finalised invoices with direct SQL. The payment tests cover
 simultaneous collection, lost answers from the provider, provider downtime, and duplicate, late and forged webhooks.
+The portal tests ask for every kind of record by ID, as another customer of the same and of another organisation, and
+use one link many times at once.
 Random sequences of credits, payments and invoices check that every cent is accounted for.
 
 Stop the containers with `docker compose down`. Add `-v` to delete the data too.
@@ -149,6 +164,8 @@ Stop the containers with `docker compose down`. Add `-v` to delete the data too.
 ## Known limitations
 
 - The Stripe adapter has not been run against the real Stripe test API.
+- Portal sign-in links are not sent by email, so the portal cannot be used in production yet. Customers cannot save a
+  payment method there themselves.
 - There is one Stripe account for the whole installation. Paying out to each business would need Stripe Connect.
 - No refunds, disputes or partial payments. Payments that need a person's decision appear only in the logs.
 - A payment that needs extra authentication from the cardholder counts as failed. The customer has to save a method again.
@@ -170,7 +187,7 @@ Stop the containers with `docker compose down`. Add `-v` to delete the data too.
 
 None of this exists yet.
 
-1. **Interface:** customer portal, revenue dashboards, and member management.
+1. **Interface:** email delivery and payment methods in the customer portal, revenue dashboards, and member management.
 2. **Operations:** container images, metrics, tracing, dependency updates, end-to-end tests and a load test.
 
 ## License

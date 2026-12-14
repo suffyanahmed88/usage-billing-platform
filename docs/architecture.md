@@ -9,6 +9,7 @@ Decisions with real alternatives are in [docs/adr](adr).
 flowchart LR
   client["Customer's backend"] -- "API key: usage events" --> web
   browser["Business user"] -- "session cookie" --> web
+  customer["Customer"] -- "portal session cookie" --> web
   subgraph app["One codebase, two processes"]
     web["Web: Next.js pages and /api/v1"]
     worker["Worker: BullMQ"]
@@ -49,6 +50,8 @@ erDiagram
   plan_versions ||--|{ prices : contains
   meters |o--o{ prices : "priced by"
   organizations ||--o{ customers : bills
+  customers ||--o{ portal_sign_in_links : "signs in with"
+  customers ||--o{ portal_sessions : "signed in as"
   customers ||--o{ subscriptions : has
   plan_versions ||--o{ subscriptions : "applies to"
   subscriptions ||--o{ subscription_plan_changes : records
@@ -93,7 +96,7 @@ and switches to the `billing_app` role. The policies compare every row with that
 the transaction, so pooled connections cannot carry them over. The organisation always comes from the session or
 API key, never from request input.
 
-A few queries run outside a tenant because the tenant is not known yet: sign-in, session and API key lookups, the
+A few queries run outside a tenant because the tenant is not known yet: sign-in for staff and customers, session and API key lookups, the
 worker's four scans for due work, and the record of received webhook events. A webhook is verified first, and its changes
 are then made inside the tenant that we stored with the charge at the provider. [ADR 0001](adr/0001-sql-first-data-layer-with-row-level-security.md) covers the trade-offs.
 
@@ -109,6 +112,9 @@ customer of one organisation, in every table and also in queries without any fil
 The role cannot write. Column grants hide what is internal: the reason for voiding an invoice, decline codes, external
 IDs and everything that identifies the customer at the payment provider. It has no access to the audit log. The reason
 on a credit note is visible, and the staff form says so.
+
+Customers sign in with single-use links. [ADR 0005](adr/0005-customer-portal-access.md) explains how links are protected and
+what remains of a token outside the application.
 
 `EXPLAIN` with 100,000 synthetic events and 50,000 invoices confirmed that usage and invoice lists still use their
 indexes under these policies.
@@ -235,34 +241,37 @@ can change plans.
 
 ## Limits and defaults
 
-| Resource             | Limit                                                                                                                       |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Request body         | 64 KB; 512 KB for usage ingestion                                                                                           |
-| Events per request   | 500                                                                                                                         |
-| Ingestion rate       | 600 requests per minute per API key (`INGEST_RATE_LIMIT`)                                                                   |
-| Sign-in attempts     | 10 per email address in 15 minutes (`SIGN_IN_RATE_LIMIT`)                                                                   |
-| Page size            | 25 by default, 100 at most, keyset pagination                                                                               |
-| Prices / tiers       | 20 prices per plan version, 20 tiers per price                                                                              |
-| Postgres pool        | 10 connections per process (`DATABASE_POOL_MAX`)                                                                            |
-| Postgres timeouts    | 5 s to connect, 15 s per statement, 15 s idle in a transaction                                                              |
-| Redis timeouts (web) | 3 s to connect, 2 s per command, one retry                                                                                  |
-| Worker               | 5 jobs at once; one sweep per minute queues at most 500 items each of subscriptions, drafts, collections and payment checks |
-| Collection attempts  | 5 automatic, 1, 3, 5 and 7 days apart                                                                                       |
-| Payment checks       | After 2 minutes, doubling up to once an hour, until the provider answers                                                    |
-| Stripe requests      | 10 s timeout, 2 retries with the same idempotency key                                                                       |
-| Webhooks             | 256 KB body, signature at most 5 minutes old                                                                                |
-| Job retries          | 5 attempts, exponential backoff from 2 s with 50% jitter                                                                    |
-| Job history          | 1,000 completed (24 h) and 1,000 failed (7 days)                                                                            |
-| Catch-up per job     | 24 periods of one subscription                                                                                              |
-| Worker shutdown      | Waits up to 25 s for running jobs                                                                                           |
-| Session lifetime     | 7 days                                                                                                                      |
+| Resource                | Limit                                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Request body            | 64 KB; 512 KB for usage ingestion                                                                                           |
+| Events per request      | 500                                                                                                                         |
+| Ingestion rate          | 600 requests per minute per API key (`INGEST_RATE_LIMIT`)                                                                   |
+| Sign-in attempts        | 10 per email address in 15 minutes (`SIGN_IN_RATE_LIMIT`)                                                                   |
+| Portal links            | 5 requests per email address and 5 links per customer in 15 minutes (`PORTAL_LINK_RATE_LIMIT`)                              |
+| Page size               | 25 by default, 100 at most, keyset pagination                                                                               |
+| Prices / tiers          | 20 prices per plan version, 20 tiers per price                                                                              |
+| Postgres pool           | 10 connections per process (`DATABASE_POOL_MAX`)                                                                            |
+| Postgres timeouts       | 5 s to connect, 15 s per statement, 15 s idle in a transaction                                                              |
+| Redis timeouts (web)    | 3 s to connect, 2 s per command, one retry                                                                                  |
+| Worker                  | 5 jobs at once; one sweep per minute queues at most 500 items each of subscriptions, drafts, collections and payment checks |
+| Collection attempts     | 5 automatic, 1, 3, 5 and 7 days apart                                                                                       |
+| Payment checks          | After 2 minutes, doubling up to once an hour, until the provider answers                                                    |
+| Stripe requests         | 10 s timeout, 2 retries with the same idempotency key                                                                       |
+| Webhooks                | 256 KB body, signature at most 5 minutes old                                                                                |
+| Job retries             | 5 attempts, exponential backoff from 2 s with 50% jitter                                                                    |
+| Job history             | 1,000 completed (24 h) and 1,000 failed (7 days)                                                                            |
+| Catch-up per job        | 24 periods of one subscription                                                                                              |
+| Worker shutdown         | Waits up to 25 s for running jobs                                                                                           |
+| Portal link lifetime    | 15 minutes, one use                                                                                                         |
+| Portal session lifetime | 24 hours                                                                                                                    |
+| Session lifetime        | 7 days                                                                                                                      |
 
 These are starting values, not measured optima. Usage is summed by Postgres, so the application receives one row per
 meter. `EXPLAIN` on 300,000 synthetic events confirmed that the sum uses `usage_events_billing_idx`,
 and on 100,000 synthetic invoices that the scan for due collections uses its partial index.
 
-If Redis is down, ingestion continues without a rate limit, because lost usage is lost revenue. Sign-in fails,
-because unlimited password guessing is worse than a short outage.
+If Redis is down, ingestion continues without a rate limit, because lost usage is lost revenue. Sign-in and requests for portal links
+fail, because unlimited password guessing is worse than a short outage.
 
 ## Operations
 

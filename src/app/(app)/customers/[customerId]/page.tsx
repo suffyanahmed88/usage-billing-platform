@@ -8,14 +8,22 @@ import { parseId } from '@/server/http/json';
 import { getCustomerBalances } from '@/server/invoicing/customer-balance';
 import { listInvoices } from '@/server/invoicing/invoice-queries';
 import { getPaymentMethodStatus } from '@/server/payments/accounts';
+import { canDeliverLinks } from '@/server/portal/link-delivery';
+import { countPortalSessions } from '@/server/portal/portal-sessions';
 import { getCurrentUsage, type CurrentUsage } from '@/server/usage/current-usage';
 import { ActionButton } from '@/ui/action-button';
 import { InvoiceTable } from '@/ui/billing/invoice-table';
 import { UsagePanel } from '@/ui/billing/usage-panel';
 import { formatDate } from '@/ui/format';
 import { orNotFound, requireSession } from '@/ui/session';
-import { changePlanAction, startPaymentSetupAction } from './actions';
+import {
+  changePlanAction,
+  revokePortalAccessAction,
+  showDevelopmentLinkAction,
+  startPaymentSetupAction,
+} from './actions';
 import { ChangePlanForm } from './change-plan-form';
+import { DevelopmentLink } from './development-link';
 
 export const metadata: Metadata = { title: 'Customer' };
 
@@ -27,11 +35,12 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
   const customer = await orNotFound(
     (async () => getCustomer(deps, call, parseId(customerId, 'Customer')))(),
   );
-  const [usage, invoices, method, balances] = await Promise.all([
+  const [usage, invoices, method, balances, portalSessions] = await Promise.all([
     getCurrentUsage(deps, call, customer.id),
     listInvoices(deps, call, { customerId: customer.id, limit: INVOICES_SHOWN }),
     getPaymentMethodStatus(deps, call, customer.id),
     getCustomerBalances(deps, call, customer.id),
+    countPortalSessions(deps, call, customer.id),
   ]);
   const canWrite = can(call.actor, 'customers:write');
   const otherPlans = usage && canWrite ? await listPlansToChangeTo(deps, call, usage) : [];
@@ -81,6 +90,33 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
             pendingLabel="Opening the payment page…"
             secondary
           />
+        )}
+      </section>
+      <section className="card" aria-labelledby="portal-heading">
+        <h2 id="portal-heading">Customer portal</h2>
+        <p>
+          {portalSessions === 0
+            ? 'The customer is not signed in.'
+            : `The customer is signed in on ${portalSessions} ${portalSessions === 1 ? 'device' : 'devices'}.`}{' '}
+          The portal shows this customer&apos;s own usage, invoices, payments and credit notes.
+        </p>
+        {!canDeliverLinks(deps.env) && (
+          <p className="muted">
+            Sign-in links cannot be sent, because no email delivery is configured.
+          </p>
+        )}
+        {canWrite && (
+          <div className="actions">
+            {canDeliverLinks(deps.env) && (
+              <DevelopmentLink action={showDevelopmentLinkAction.bind(null, customer.id)} />
+            )}
+            <ActionButton
+              action={revokePortalAccessAction.bind(null, customer.id)}
+              label="End portal access"
+              pendingLabel="Ending…"
+              secondary
+            />
+          </div>
         )}
       </section>
       <section className="card" aria-labelledby="invoices-heading">

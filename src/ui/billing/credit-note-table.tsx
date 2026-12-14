@@ -5,7 +5,7 @@ import { DataTable } from '../table';
 
 export function CreditNoteTable({ invoice }: { invoice: InvoiceDetails }) {
   return (
-    <DataTable label="Credit notes">
+    <DataTable label="List of credit notes">
       <thead>
         <tr>
           <th scope="col">Number</th>

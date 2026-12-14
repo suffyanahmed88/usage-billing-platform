@@ -5,6 +5,11 @@ export function sessionCookieName(env: Env): string {
   return env.APP_ENV === 'production' ? '__Host-session' : 'session';
 }
 
+/** The customer portal has its own cookie, so staff can be signed in to both at once. */
+export function portalCookieName(env: Env): string {
+  return env.APP_ENV === 'production' ? '__Host-portal_session' : 'portal_session';
+}
+
 export function sessionCookieOptions(env: Env, expires: Date) {
   return {
     httpOnly: true,

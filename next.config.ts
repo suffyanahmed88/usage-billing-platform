@@ -22,7 +22,17 @@ const nextConfig: NextConfig = {
   // Otherwise `next dev` writes an AGENTS.md into the repository.
   agentRules: false,
   experimental: { agentUpgrade: false },
-  headers: () => Promise.resolve([{ source: '/:path*', headers: securityHeaders }]),
+  // The development server would print the arguments of server actions, such as a sign-in token.
+  logging: { serverFunctions: false },
+  headers: () =>
+    Promise.resolve([
+      { source: '/:path*', headers: securityHeaders },
+      {
+        // Not `no-referrer`: browsers would then send `Origin: null`, which the CSRF check refuses.
+        source: '/portal/:path*',
+        headers: [{ key: 'Referrer-Policy', value: 'same-origin' }],
+      },
+    ]),
 };
 
 export default nextConfig;
