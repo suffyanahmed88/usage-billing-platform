@@ -1,0 +1,12 @@
+{
+  "dialect": "postgres",
+  "outFile": "src/server/db/schema.ts",
+  "excludePattern": "public.schema_migrations",
+  "typeMapping": {
+    "int8": "bigint",
+    "numeric": "string",
+    "timestamptz": "Date",
+    "jsonb": "unknown"
+  },
+  "logLevel": "warn"
+}

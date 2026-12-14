@@ -16,7 +16,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:unit": "vitest run --project unit"
+    "test:unit": "vitest run --project unit",
+    "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "db:types": "node --env-file-if-exists=.env node_modules/kysely-codegen/dist/cli/bin.js",
+    "test:integration": "vitest run --project integration",
+    "test": "vitest run"
   },
   "dependencies": {
     "bullmq": "6.7.14",

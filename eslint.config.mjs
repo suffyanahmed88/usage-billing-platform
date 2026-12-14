@@ -4,7 +4,7 @@ import prettier from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  globalIgnores(['.next/**', 'coverage/**', 'next-env.d.ts']),
+  globalIgnores(['.next/**', 'coverage/**', 'next-env.d.ts', 'src/server/db/schema.ts']),
   ...nextVitals,
   ...tseslint.configs.recommendedTypeChecked.map((config) => ({
     ...config,
