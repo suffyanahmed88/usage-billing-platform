@@ -51,6 +51,7 @@ erDiagram
   organizations ||--o{ customers : bills
   customers ||--o{ subscriptions : has
   plan_versions ||--o{ subscriptions : "applies to"
+  subscriptions ||--o{ subscription_plan_changes : records
   customers ||--o{ usage_events : generates
   meters ||--o{ usage_events : measures
   subscriptions ||--o{ invoices : "billed by"
@@ -75,7 +76,7 @@ Rules that the database enforces, whatever the application does:
 | One live payment attempt per invoice                              | Partial unique index                                          |
 | Successful payments never change; a paid invoice cannot be voided | Triggers                                                      |
 | A webhook event is applied once                                   | Primary key `(provider, event_id)`                            |
-| Usage events and the audit log are append-only                    | The application role has no update or delete grant            |
+| Usage events, plan changes and the audit log are append-only      | The application role has no update or delete grant            |
 
 ## Tenant isolation
 
@@ -164,7 +165,7 @@ explains the design and what it leaves open.
 | Topic         | Rule                                                                                                                                                                                                                                |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Money         | Integer minor units plus currency. Unit prices are exact decimals in minor units (12 places)                                                                                                                                        |
-| Rounding      | Once per invoice line, half away from zero. The total is the sum of the lines                                                                                                                                                       |
+| Rounding      | Half away from zero, once per invoice line. The total is the sum of the lines. Proration: see below                                                                                                                                 |
 | Timezone      | All periods are in UTC                                                                                                                                                                                                              |
 | Periods       | Half-open `[start, end)`. An event exactly at `end` belongs to the next period                                                                                                                                                      |
 | Month ends    | Boundaries come from the original start date: 31 Jan, 28 or 29 Feb, 31 Mar. 29 Feb yearly: 28 Feb, then 29 Feb in leap years                                                                                                        |
@@ -172,10 +173,31 @@ explains the design and what it leaves open.
 | Tiers         | Graduated: each unit at the price of its own tier. Volume: all units at the price of the tier the total reaches, so a total can drop at a boundary. Upper bounds are inclusive. A flat amount is charged for each tier that is used |
 | Zero usage    | Costs nothing and appears as a line                                                                                                                                                                                                 |
 | Grace time    | A period closes 60 minutes after it ends, so delayed events still count                                                                                                                                                             |
-| Late events   | Events for a closed period are billed in the open period, at its prices, and shown as late on the invoice                                                                                                                           |
+| Late events   | Events for a closed period are billed in the open period, at the prices that applied when it began, and shown as late on the invoice                                                                                                |
 | Rejected time | Events older than 35 days, or more than 5 minutes in the future                                                                                                                                                                     |
+| Plan changes  | Take effect immediately. Usage is billed at the prices that applied when it happened. Same currency and interval only, at most 10 per period                                                                                        |
 | Cancellation  | Takes effect at the end of the current period. Later usage is stored but not billed                                                                                                                                                 |
 | Event retries | Same ID and content: `duplicate`. Same ID, other content: `event_id_conflict`, original kept                                                                                                                                        |
+
+### Proration
+
+A plan change splits the open period into segments, and each segment produces its own invoice lines.
+
+**Fixed fees** are split by exact elapsed time, in milliseconds. Rounding each share on its own could lose or add a
+cent: three thirds of $1.00 would make $0.99. Instead, the cost from the start of the period is rounded at each
+boundary, and a segment pays the difference between its two boundaries:
+
+| Until         | Exact cost | Rounded | Share |
+| ------------- | ---------- | ------- | ----- |
+| 10 of 30 days | 33.33 ¢    | 33 ¢    | 33 ¢  |
+| 20 of 30 days | 66.67 ¢    | 67 ¢    | 34 ¢  |
+| 30 of 30 days | 100 ¢      | 100 ¢   | 33 ¢  |
+
+Shares of the same fee always add up to exactly that fee. A property test checks this for random periods and splits.
+
+**Usage** is not prorated. Each segment is rated on its own usage, its tiers start from zero, and tier bounds are not
+shortened. A customer who moves between two plans with a free allowance gets both allowances in that period. Only staff
+can change plans.
 
 ## Limits and defaults
 
@@ -233,5 +255,5 @@ because unlimited password guessing is worse than a short outage.
   volumes would need partitioning by time and a defined window for detecting duplicates.
 - **`webhook_events` has no retention yet.** It holds one small row per event, without the payload. Rows older than the
   provider's retry window could be deleted.
-- **Plan changes fit without rework:** charges are computed for a period and a price list, so a mid-period change can
-  call the same function once per segment.
+- **The plan history has one direction.** `subscriptions.plan_version_id` is the current plan, and each change records
+  the plan it replaced. The plan at an earlier time is found by looking at the next change after it.

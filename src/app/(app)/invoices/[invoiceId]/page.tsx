@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { can } from '@/domain/access';
-import { formatMinorDecimal, formatMoney, type Currency } from '@/domain/money/money';
+import { formatMinorDecimal, formatMoney } from '@/domain/money/money';
 import { parseId } from '@/server/http/json';
 import { getInvoice, type Invoice, type InvoiceLine } from '@/server/invoicing/invoices';
 import { ActionButton } from '@/ui/action-button';
@@ -81,7 +81,7 @@ export default async function InvoicePage({ params }: PageProps<'/invoices/[invo
               <tr key={line.id}>
                 <th scope="row">
                   {line.description}
-                  <LineDetails line={line} currency={invoice.currency} />
+                  <LineDetails line={line} invoice={invoice} />
                 </th>
                 <td className="number">
                   {line.quantity === null
@@ -169,10 +169,20 @@ function PaymentPanel({ invoice, now }: { invoice: Invoice; now: Date }) {
   );
 }
 
-function LineDetails({ line, currency }: { line: InvoiceLine; currency: Currency }) {
-  const { tiers, lateQuantity } = line.details;
+function LineDetails({ line, invoice }: { line: InvoiceLine; invoice: Invoice }) {
+  const { currency } = invoice;
+  const { proratedFromMinor, tiers, lateQuantity } = line.details;
+  const coversPart = line.serviceStart > invoice.periodStart || line.serviceEnd < invoice.periodEnd;
   return (
     <div className="muted small">
+      {coversPart && (
+        <div>
+          {line.planName}, {formatDate(line.serviceStart)} to {formatDate(line.serviceEnd)}
+        </div>
+      )}
+      {proratedFromMinor && (
+        <div>Prorated from {formatMoney(BigInt(proratedFromMinor), currency)} per period</div>
+      )}
       {tiers?.map((tier) => (
         <div key={tier.from}>
           {formatQuantity(tier.quantity)} at {formatMinorDecimal(tier.unitAmount, currency)}

@@ -2,17 +2,20 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { can } from '@/domain/access';
 import { formatMoney } from '@/domain/money/money';
+import { listPlans } from '@/server/catalog/plans';
+import type { AppDeps, CallContext } from '@/server/context';
 import { getCustomer } from '@/server/customers/customers';
 import { parseId } from '@/server/http/json';
 import { listInvoices, type InvoiceSummary } from '@/server/invoicing/invoices';
 import { getPaymentMethodStatus } from '@/server/payments/accounts';
-import { getCurrentUsage, type CurrentUsage } from '@/server/usage/summary';
+import { getCurrentUsage, type CurrentUsage } from '@/server/usage/current-usage';
 import { ActionButton } from '@/ui/action-button';
 import { formatDate, formatQuantity } from '@/ui/format';
 import { orNotFound, requireSession } from '@/ui/session';
 import { PaymentStatusBadge } from '@/ui/status-badge';
 import { DataTable } from '@/ui/table';
 import { startPaymentSetupAction } from './actions';
+import { ChangePlanForm } from './change-plan-form';
 
 export const metadata: Metadata = { title: 'Customer' };
 
@@ -29,6 +32,8 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
     listInvoices(deps, call, { customerId: customer.id, limit: INVOICES_SHOWN }),
     getPaymentMethodStatus(deps, call, customer.id),
   ]);
+  const canWrite = can(call.actor, 'customers:write');
+  const otherPlans = usage && canWrite ? await listPlansToChangeTo(deps, call, usage) : [];
   return (
     <>
       <div className="page-header">
@@ -47,6 +52,14 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
         ) : (
           <p className="muted">This customer has no active subscription.</p>
         )}
+        {usage && otherPlans.length > 0 && (
+          <ChangePlanForm
+            key={usage.plan.id}
+            customerId={customer.id}
+            subscriptionId={usage.subscriptionId}
+            plans={otherPlans}
+          />
+        )}
       </section>
       <section className="card" aria-labelledby="payment-heading">
         <h2 id="payment-heading">Payment method</h2>
@@ -55,7 +68,7 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
             ? `Saved on ${formatDate(method.savedAt)}. Invoices are charged automatically.`
             : 'None saved. Invoices cannot be collected yet.'}
         </p>
-        {can(call.actor, 'customers:write') && (
+        {canWrite && (
           <ActionButton
             action={startPaymentSetupAction.bind(null, customer.id)}
             label={method.savedAt ? 'Replace payment method' : 'Add payment method'}
@@ -75,6 +88,23 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
   );
 }
 
+/** The latest versions with the same currency and interval, which are the ones allowed. */
+async function listPlansToChangeTo(deps: AppDeps, call: CallContext, usage: CurrentUsage) {
+  const { items } = await listPlans(deps, call, { limit: 100 });
+  return items
+    .map((plan) => plan.latestVersion)
+    .filter(
+      (version) =>
+        version.id !== usage.plan.id &&
+        version.currency === usage.currency &&
+        version.interval === usage.plan.interval,
+    )
+    .map(({ id, planName, version }) => ({
+      versionId: id,
+      label: `${planName} (version ${version})`,
+    }));
+}
+
 function UsagePanel({ usage }: { usage: CurrentUsage }) {
   return (
     <>
@@ -82,7 +112,7 @@ function UsagePanel({ usage }: { usage: CurrentUsage }) {
         <div>
           <dt>Plan</dt>
           <dd>
-            {usage.planName} (version {usage.planVersion})
+            {usage.plan.planName} (version {usage.plan.version})
           </dd>
         </div>
         <div>
@@ -111,17 +141,26 @@ function UsagePanel({ usage }: { usage: CurrentUsage }) {
           </tr>
         </thead>
         <tbody>
-          {usage.lines.map((line) => (
-            <tr key={line.priceId}>
-              <th scope="row">{line.description}</th>
-              <td className="number">
-                {line.quantity === null
-                  ? ''
-                  : `${formatQuantity(line.quantity)} ${line.unit ?? ''}`}
-              </td>
-              <td className="number">{formatMoney(line.amountMinor, usage.currency)}</td>
-            </tr>
-          ))}
+          {usage.segments.flatMap((segment) =>
+            segment.lines.map((line) => (
+              <tr key={`${segment.start.getTime()}-${line.priceId}`}>
+                <th scope="row">
+                  {line.description}
+                  {usage.segments.length > 1 && (
+                    <div className="muted small">
+                      {segment.planName}, {formatDate(segment.start)} to {formatDate(segment.end)}
+                    </div>
+                  )}
+                </th>
+                <td className="number">
+                  {line.quantity === null
+                    ? ''
+                    : `${formatQuantity(line.quantity)} ${line.unit ?? ''}`}
+                </td>
+                <td className="number">{formatMoney(line.amountMinor, usage.currency)}</td>
+              </tr>
+            )),
+          )}
         </tbody>
         <tfoot>
           <tr>

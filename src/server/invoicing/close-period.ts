@@ -1,12 +1,11 @@
 import { authorize } from '@/domain/access';
-import { computeChargeLines, sumCharges } from '@/domain/billing/charges';
+import { sumCharges } from '@/domain/billing/charges';
 import { billingPeriod } from '@/domain/billing/periods';
 import { notFound } from '@/domain/errors';
-import { loadPlanVersion } from '../catalog/plans';
 import { recordAudit, type AppDeps, type CallContext } from '../context';
 import { lockCustomer } from '../customers/customers';
 import { withTenant } from '../db/tenant';
-import { sumUsage } from '../usage/summary';
+import { computePeriodCharges } from '../usage/period-charges';
 
 export type ClosePeriodResult = { closed: true; invoiceId: string } | { closed: false };
 
@@ -46,18 +45,24 @@ export async function closeDuePeriod(
     if (subscription.status !== 'active' || period.end > closeCutoff(deps))
       return { closed: false };
 
-    const plan = await loadPlanVersion(scope, subscription.plan_version_id);
-    const lines = computeChargeLines(
+    const charges = await computePeriodCharges(
+      scope,
+      {
+        id: subscriptionId,
+        customerId: owner.customer_id,
+        planVersionId: subscription.plan_version_id,
+      },
       period,
-      plan.prices,
-      await sumUsage(scope, owner.customer_id, period),
     );
+    const { plan } = charges.at(-1) ?? charges[0];
+    const lines = charges.flatMap((segment) => segment.lines);
     const { id: invoiceId } = await tx
       .insertInto('invoices')
       .values({
         organization_id: organizationId,
         customer_id: owner.customer_id,
         subscription_id: subscriptionId,
+        // The plan at the end of the period. Each line refers to the price it was charged at.
         plan_version_id: plan.id,
         currency: plan.currency,
         total_minor: sumCharges(lines),

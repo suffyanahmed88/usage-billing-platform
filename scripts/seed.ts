@@ -4,7 +4,7 @@ import { createMeter } from '@/server/catalog/meters';
 import { createPlan } from '@/server/catalog/plans';
 import type { CallContext } from '@/server/context';
 import { createCustomer } from '@/server/customers/customers';
-import { createSubscription } from '@/server/customers/subscriptions';
+import { changePlan, createSubscription } from '@/server/customers/subscriptions';
 import { createDeps } from '@/server/deps';
 import { billSubscription, findDueCollections } from '@/server/invoicing/billing-run';
 import { startPaymentSetup } from '@/server/payments/accounts';
@@ -20,6 +20,8 @@ import { ingestUsage } from '@/server/usage/ingest';
 const ORGANIZATION = 'Acme Analytics (demo)';
 const PASSWORD = 'demo-password-only';
 const HISTORY_DAYS = 75;
+/** In the second billing period, so one invoice shows proration. */
+const PLAN_CHANGE_DAY = 45;
 const DAY_MS = 86_400_000;
 
 let now = new Date(Date.now() - HISTORY_DAYS * DAY_MS);
@@ -98,6 +100,7 @@ async function seed(): Promise<void> {
     name: string;
     plan: typeof scale;
     dailyCalls: number;
+    upgradesTo?: typeof scale;
     paymentMethod?: FakePaymentMethod;
   }[] = [
     {
@@ -114,7 +117,13 @@ async function seed(): Promise<void> {
       dailyCalls: 2_100,
       paymentMethod: 'pm_fake_declined',
     },
-    { externalId: 'fabrikam', name: 'Fabrikam Demo GmbH', plan: starter, dailyCalls: 600 },
+    {
+      externalId: 'fabrikam',
+      name: 'Fabrikam Demo GmbH',
+      plan: starter,
+      dailyCalls: 600,
+      upgradesTo: scale,
+    },
   ];
   const subscriptions: string[] = [];
   for (const { externalId, name, plan, paymentMethod } of customers) {
@@ -158,7 +167,13 @@ async function seed(): Promise<void> {
         ];
       }),
     );
-    for (const id of subscriptions) await billSubscription(deps, call, id);
+    for (const [index, id] of subscriptions.entries()) {
+      const plan = customers[index]?.upgradesTo;
+      if (plan && day === PLAN_CHANGE_DAY) {
+        await changePlan(deps, call, id, { planVersionId: plan.latestVersion.id });
+      }
+      await billSubscription(deps, call, id);
+    }
     for (const { organizationId, invoiceId } of await findDueCollections(deps, 100)) {
       if (organizationId === call.organizationId) {
         await collectInvoice(deps, call, invoiceId, 'scheduled');

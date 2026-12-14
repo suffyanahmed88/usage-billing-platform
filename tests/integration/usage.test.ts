@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { POST } from '@/app/api/v1/usage-events/route';
 import { createApiKey } from '@/server/auth/api-keys';
 import { getDeps } from '@/server/deps';
-import { getCurrentUsage } from '@/server/usage/summary';
+import { getCurrentUsage } from '@/server/usage/current-usage';
 import { createTestApp } from '../support/app';
 import { createBillingFixture, type BillingFixture } from '../support/billing';
 
@@ -20,7 +20,7 @@ afterAll(() => app.close());
 const at = (iso: string) => new Date(iso);
 const quantityOf = async (f: BillingFixture) => {
   const usage = await getCurrentUsage(deps, f.tenant.call, f.customerId);
-  return usage?.lines.find((line) => line.kind === 'usage')?.quantity;
+  return usage?.segments[0]?.lines.find((line) => line.kind === 'usage')?.quantity;
 };
 
 describe('idempotent ingestion', () => {

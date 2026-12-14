@@ -28,7 +28,8 @@ separately would make the total depend on how usage was batched.
 
 ## Consequences
 
-- `ExactDecimal` has no division, because a quotient may not be exact. Proration (planned) will use the
-  integer `divideRounded` function and round there.
+- `ExactDecimal` has no division, because a quotient may not be exact. Proration uses the integer
+  `divideRounded` function. It rounds the running cost at each boundary and charges the differences, so the
+  shares of a fee add up to the fee.
 - JSON inputs must send fractional quantities as strings. Integers may be sent as numbers.
 - Amounts are limited to 2^53 - 1 minor units so that they survive JSON. A database check enforces it.

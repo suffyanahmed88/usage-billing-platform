@@ -190,6 +190,14 @@ export interface Sessions {
   user_id: string;
 }
 
+export interface SubscriptionPlanChanges {
+  effective_at: Date;
+  from_plan_version_id: string;
+  organization_id: string;
+  subscription_id: string;
+  to_plan_version_id: string;
+}
+
 export interface Subscriptions {
   anchor: Date;
   created_at: Generated<Date>;
@@ -250,6 +258,7 @@ export interface DB {
   plans: Plans;
   prices: Prices;
   sessions: Sessions;
+  subscription_plan_changes: SubscriptionPlanChanges;
   subscriptions: Subscriptions;
   usage_events: UsageEvents;
   users: Users;

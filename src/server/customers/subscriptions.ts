@@ -5,10 +5,12 @@ import { conflict, invalid, notFound } from '@/domain/errors';
 import { loadPlanVersion } from '../catalog/plans';
 import { recordAudit, type AppDeps, type CallContext } from '../context';
 import { violatesConstraint } from '../db/errors';
-import { withTenant } from '../db/tenant';
+import { withTenant, type TenantScope } from '../db/tenant';
 import { lockCustomer } from './customers';
 
 const MAX_BACKDATING_MS = 366 * 24 * 60 * 60 * 1000;
+/** Bounds the number of invoice lines. Counted from the start of the oldest open period. */
+const MAX_PLAN_CHANGES = 10;
 
 export const createSubscriptionSchema = z.strictObject({
   customerId: z.uuid(),
@@ -19,6 +21,8 @@ export const createSubscriptionSchema = z.strictObject({
     .transform((value) => new Date(value))
     .optional(),
 });
+
+export const changePlanSchema = z.strictObject({ planVersionId: z.uuid() });
 
 export interface Subscription {
   id: string;
@@ -87,6 +91,84 @@ export async function createSubscription(
   }
 }
 
+/**
+ * Moves a subscription to another plan version, effective now. The open period is split at this instant:
+ * each part is billed at its own plan's prices, and fixed fees are prorated. Choosing the plan that
+ * already applies changes nothing, so a repeated request is safe.
+ */
+export async function changePlan(
+  deps: AppDeps,
+  call: CallContext,
+  id: string,
+  { planVersionId }: z.infer<typeof changePlanSchema>,
+): Promise<Subscription> {
+  authorize(call.actor, 'customers:write');
+  return withTenant(deps.db, call.organizationId, async (scope) => {
+    const { tx, organizationId } = scope;
+    await lockOwner(scope, id);
+    const current = await tx
+      .selectFrom('subscriptions')
+      .select(COLUMNS)
+      .where('organization_id', '=', organizationId)
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+    const now = deps.now();
+    if (current.status !== 'active' || (current.endsAt && current.endsAt <= now)) {
+      throw conflict('subscription_ended', 'The subscription has ended.');
+    }
+    if (current.planVersionId === planVersionId) return current;
+
+    const [from, to] = [
+      await loadPlanVersion(scope, current.planVersionId),
+      await loadPlanVersion(scope, planVersionId),
+    ];
+    if (from.currency !== to.currency || from.interval !== to.interval) {
+      throw invalid(
+        'incompatible_plan',
+        'The new plan must have the same currency and billing interval.',
+      );
+    }
+    const changes = await tx
+      .selectFrom('subscription_plan_changes')
+      .select('effective_at')
+      .where('organization_id', '=', organizationId)
+      .where('subscription_id', '=', id)
+      .where('effective_at', '>', current.periodStart)
+      .orderBy('effective_at', 'desc')
+      .execute();
+    if (changes.length >= MAX_PLAN_CHANGES) {
+      throw conflict('too_many_plan_changes', 'The plan was changed too often in this period.');
+    }
+    // Two servers can have slightly different clocks. Changes must stay in order.
+    if (changes[0] && changes[0].effective_at >= now) {
+      throw conflict('plan_just_changed', 'The plan was changed a moment ago. Try again.');
+    }
+    await tx
+      .insertInto('subscription_plan_changes')
+      .values({
+        organization_id: organizationId,
+        subscription_id: id,
+        effective_at: now,
+        from_plan_version_id: from.id,
+        to_plan_version_id: to.id,
+      })
+      .execute();
+    await recordAudit(scope, call, {
+      action: 'subscription.plan_changed',
+      entityType: 'subscription',
+      entityId: id,
+      data: { from: from.id, to: to.id },
+    });
+    return tx
+      .updateTable('subscriptions')
+      .set({ plan_version_id: to.id })
+      .where('organization_id', '=', organizationId)
+      .where('id', '=', id)
+      .returning(COLUMNS)
+      .executeTakeFirstOrThrow();
+  });
+}
+
 /** Ends the subscription at the end of the period that contains now. Safe to repeat. */
 export async function cancelSubscription(
   deps: AppDeps,
@@ -95,14 +177,7 @@ export async function cancelSubscription(
 ): Promise<Subscription> {
   authorize(call.actor, 'customers:write');
   return withTenant(deps.db, call.organizationId, async (scope) => {
-    const owner = await scope.tx
-      .selectFrom('subscriptions')
-      .select('customer_id')
-      .where('organization_id', '=', scope.organizationId)
-      .where('id', '=', id)
-      .executeTakeFirst();
-    if (!owner) throw notFound('Subscription');
-    await lockCustomer(scope, owner.customer_id);
+    await lockOwner(scope, id);
     const current = await scope.tx
       .selectFrom('subscriptions as s')
       .innerJoin('plan_versions as v', 'v.id', 's.plan_version_id')
@@ -133,4 +208,16 @@ export async function cancelSubscription(
       .returning(COLUMNS)
       .executeTakeFirstOrThrow();
   });
+}
+
+/** Locks the customer of a subscription, which serialises every change to its billing. */
+async function lockOwner(scope: TenantScope, subscriptionId: string): Promise<void> {
+  const owner = await scope.tx
+    .selectFrom('subscriptions')
+    .select('customer_id')
+    .where('organization_id', '=', scope.organizationId)
+    .where('id', '=', subscriptionId)
+    .executeTakeFirst();
+  if (!owner) throw notFound('Subscription');
+  await lockCustomer(scope, owner.customer_id);
 }

@@ -18,7 +18,7 @@ describe('charge lines', () => {
   ];
 
   it('bills the flat fee and the metered usage, and records late usage', () => {
-    const lines = computeChargeLines(january, prices, [
+    const lines = computeChargeLines(january, january, prices, [
       { meterId: 'api', quantity: '1000.000000', lateQuantity: '10.000000' },
       { meterId: 'not-on-this-plan', quantity: '5', lateQuantity: '0' },
     ]);
@@ -30,7 +30,7 @@ describe('charge lines', () => {
   });
 
   it('shows zero usage as an explicit line', () => {
-    expect(computeChargeLines(january, prices, [])[1]).toMatchObject({
+    expect(computeChargeLines(january, january, prices, [])[1]).toMatchObject({
       quantity: '0',
       amountMinor: 0n,
       details: {},

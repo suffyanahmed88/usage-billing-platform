@@ -222,7 +222,7 @@ export async function loadPlanVersion(scope: TenantScope, id: string): Promise<P
 }
 
 /** Loads versions with their prices in one query, whatever the number of versions. */
-async function loadPlanVersions(
+export async function loadPlanVersions(
   scope: TenantScope,
   ids: string[],
 ): Promise<Map<string, PlanVersion>> {

@@ -34,6 +34,10 @@ export interface InvoiceLine {
   id: string;
   kind: string;
   description: string;
+  /** The plan and dates the line covers. They differ between lines after a plan change. */
+  planName: string;
+  serviceStart: Date;
+  serviceEnd: Date;
   quantity: string | null;
   unit: string | null;
   amountMinor: bigint;
@@ -251,11 +255,17 @@ export async function getInvoice(deps: AppDeps, call: CallContext, id: string): 
     if (!invoice) throw notFound('Invoice');
     const lines = await tx
       .selectFrom('invoice_lines as l')
+      .innerJoin('prices as pr', 'pr.id', 'l.price_id')
+      .innerJoin('plan_versions as v', 'v.id', 'pr.plan_version_id')
+      .innerJoin('plans as p', 'p.id', 'v.plan_id')
       .leftJoin('meters as m', 'm.id', 'l.meter_id')
       .select([
         'l.id',
         'l.kind',
         'l.description',
+        'p.name as planName',
+        'l.service_start as serviceStart',
+        'l.service_end as serviceEnd',
         'l.quantity',
         'm.unit',
         'l.amount_minor as amountMinor',
