@@ -1,5 +1,5 @@
-import type { z } from 'zod';
-import { AppError, invalid, type FieldIssue } from '@/domain/errors';
+import { z } from 'zod';
+import { AppError, invalid, notFound, type FieldIssue } from '@/domain/errors';
 import { minorToJson } from '@/domain/money/money';
 
 const snake = (key: string) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
@@ -75,4 +75,10 @@ export async function readJson<T extends z.ZodType>(
 
 export function readQuery<T extends z.ZodType>(request: Request, schema: T): z.output<T> {
   return validate(schema, camelizeKeys(Object.fromEntries(new URL(request.url).searchParams)));
+}
+
+/** An ID that is not a UUID cannot exist, so it is a 404 like any other unknown ID. */
+export function parseId(value: string, entity: string): string {
+  if (!z.uuid().safeParse(value).success) throw notFound(entity);
+  return value;
 }

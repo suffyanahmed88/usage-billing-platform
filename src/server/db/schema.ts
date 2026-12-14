@@ -40,10 +40,47 @@ export interface Memberships {
   user_id: string;
 }
 
+export interface Meters {
+  created_at: Generated<Date>;
+  id: Generated<string>;
+  key: string;
+  name: string;
+  organization_id: string;
+  unit: string;
+}
+
 export interface Organizations {
   created_at: Generated<Date>;
   id: Generated<string>;
   name: string;
+}
+
+export interface Plans {
+  created_at: Generated<Date>;
+  id: Generated<string>;
+  name: string;
+  organization_id: string;
+}
+
+export interface PlanVersions {
+  billing_interval: string;
+  created_at: Generated<Date>;
+  currency: string;
+  id: Generated<string>;
+  organization_id: string;
+  plan_id: string;
+  published_at: Date | null;
+  version: number;
+}
+
+export interface Prices {
+  id: Generated<string>;
+  meter_id: string | null;
+  name: string;
+  organization_id: string;
+  plan_version_id: string;
+  position: number;
+  pricing: unknown;
 }
 
 export interface Sessions {
@@ -66,7 +103,11 @@ export interface DB {
   api_keys: ApiKeys;
   audit_log: AuditLog;
   memberships: Memberships;
+  meters: Meters;
   organizations: Organizations;
+  plan_versions: PlanVersions;
+  plans: Plans;
+  prices: Prices;
   sessions: Sessions;
   users: Users;
 }
