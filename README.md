@@ -47,9 +47,12 @@ Sign in as `owner@example.test` with the password `demo-password-only`.
 
 ### Send usage
 
-Use the API key that the seed printed, and a current timestamp:
+Use the API key that the seed printed:
 
 ```bash
+API_KEY=ubp_...
+OCCURRED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
 curl http://localhost:3200/api/v1/usage-events \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
@@ -58,11 +61,12 @@ curl http://localhost:3200/api/v1/usage-events \
         \"customer_id\": \"northwind\",
         \"meter\": \"api_calls\",
         \"quantity\": 1500,
-        \"occurred_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
+        \"occurred_at\": \"$OCCURRED_AT\"
       }]}"
 ```
 
-The customer page shows the new usage after a reload. Send the same event again and it is reported as a `duplicate`.
+The customer page shows the new usage after a reload. Run the `curl` command again and the event is reported as a
+`duplicate`. Change the quantity but keep the `event_id`, and it is rejected as an `event_id_conflict`.
 Send fractional quantities as strings, such as `"1.25"`, because JSON numbers can lose precision.
 
 ## API
