@@ -1,6 +1,7 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
+import type { Route } from 'next';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import { getDeps } from '@/server/deps';
 import { portalCookieName, sessionCookieOptions } from '@/server/http/cookies';
 import { validate } from '@/server/http/json';
+import { startPortalPaymentSetup } from '@/server/portal/payment-setup';
 import { endPortalSession, redeemSignInLink } from '@/server/portal/portal-sessions';
 import {
   acceptLinkRequest,
@@ -15,6 +17,7 @@ import {
   requestLinkSchema,
 } from '@/server/portal/sign-in-links';
 import { toFormState, type FormState } from '@/ui/form-state';
+import { requirePortalSession } from '@/ui/portal-session';
 
 /** Empty when the page was reloaded: it keeps the token in memory only. */
 const linkTokenSchema = z
@@ -58,6 +61,18 @@ export async function confirmSignInAction(
     return toFormState(error);
   }
   redirect('/portal');
+}
+
+/** Takes no arguments on purpose: the customer is the one who is signed in. */
+export async function startPortalPaymentSetupAction(): Promise<FormState | null> {
+  const { deps, session } = await requirePortalSession();
+  let url: string;
+  try {
+    ({ url } = await startPortalPaymentSetup(deps, randomUUID(), session));
+  } catch (error) {
+    return toFormState(error);
+  }
+  redirect(url as Route);
 }
 
 export async function portalSignOutAction(): Promise<void> {

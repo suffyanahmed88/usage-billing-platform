@@ -31,6 +31,11 @@ so a link that is used at the same moment cannot leave a session behind.
 **The database separates customers.** Portal queries run as their own role, whose policies show one customer and whose
 column grants hide internal fields. See [Customers within a tenant](../architecture.md#customers-within-a-tenant).
 
+**Customers can start one change: saving a payment method.** The portal's database role stays read-only. One function opens
+the provider's hosted page and registers the customer with the provider through the same code that staff use. It takes the
+customer from the session and has no parameter for another one. The result arrives as a signed webhook that names the
+customer for whom the page was opened, so finishing a page cannot change anybody else's payment method.
+
 **Without a way to deliver links, there are no links.** No email provider is built. Outside production a link waits in
 Redis until staff show it once on the customer's page. In production every request is refused, with the same answer for
 everybody, and no link is created or logged.
@@ -51,4 +56,6 @@ everybody, and no link is created or logged.
   browser's history before the page removes it. They are useless after the first sign-in or after 15 minutes.
 - Signing in needs JavaScript, because only a script can read the fragment.
 - Reloading the confirmation page loses the token. The customer has to open the link again, which still works.
+- A payment page that was opened before staff ended the access still works until the provider closes it. It can only
+  save a payment method for the same customer.
 - One address can belong to customers of several organisations. Each of them gets its own link.

@@ -21,10 +21,7 @@ export async function getPaymentMethodStatus(
   }));
 }
 
-/**
- * Returns the address of a page, hosted by the provider, where the customer's payment method can be
- * saved. The method arrives later, through a signed webhook.
- */
+/** Staff open the hosted page for a customer. Customers use `startPortalPaymentSetup`. */
 export async function startPaymentSetup(
   deps: AppDeps,
   call: CallContext,
@@ -32,7 +29,22 @@ export async function startPaymentSetup(
   returnPath: `/${string}`,
 ): Promise<{ url: string }> {
   authorize(call.actor, 'customers:write');
-  const customer = await getCustomer(deps, call, customerId);
+  return openSetupPage(deps, call, await getCustomer(deps, call, customerId), returnPath);
+}
+
+/**
+ * Returns the address of a page, hosted by the provider, where the customer's payment method can be
+ * saved. The method arrives later, through a signed webhook that names the customer given here.
+ *
+ * Does not check permissions: the caller has established that `call` may act for this customer.
+ */
+export async function openSetupPage(
+  deps: AppDeps,
+  call: CallContext,
+  customer: { id: string; name: string },
+  returnPath: `/${string}`,
+): Promise<{ url: string }> {
+  const customerId = customer.id;
   const ids = { organizationId: call.organizationId, customerId };
   try {
     const account = await withTenant(deps.db, call.organizationId, (scope) =>
@@ -53,7 +65,14 @@ export async function startPaymentSetup(
         .onConflict((oc) => oc.columns(['organization_id', 'customer_id', 'provider']).doNothing())
         .execute();
       const { rows } = await sql<{ id: string }>`select uuidv7() as id`.execute(scope.tx);
-      return rows[0]?.id ?? '';
+      const id = rows[0]?.id ?? '';
+      await recordAudit(scope, call, {
+        action: 'payment_method.setup_started',
+        entityType: 'customer',
+        entityId: customerId,
+        data: { provider: deps.payments.name, setupId: id },
+      });
+      return id;
     });
     const url = await deps.payments.createSetupPage({
       ...ids,
@@ -135,7 +154,7 @@ export async function savePaymentMethod(
     action: 'payment_method.saved',
     entityType: 'customer',
     entityId: input.customerId,
-    data: { provider: deps.payments.name },
+    data: { provider: deps.payments.name, setupId: input.setupId },
   });
   return true;
 }

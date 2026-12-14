@@ -26,8 +26,9 @@ Built with Next.js, TypeScript, PostgreSQL and Redis.
 - **Payments:** automatic collection with a limited number of retries, protection against double charges, and signed,
   deduplicated webhooks. Paid status is derived from payment records.
 - **Money:** integers and exact decimals only, rounded once per invoice line.
-- **Customer portal:** customers sign in with a single-use link and see their own usage, invoices, payments, credit
-  notes and balance. The database separates customers of the same business from each other.
+- **Customer portal:** customers sign in with a single-use link, see their own usage, invoices, payments, credit notes
+  and balance, and save a payment method on the provider's page. The database separates customers of the same business
+  from each other.
 - **Interface:** sign-in, plan list and creation, customer pages with live usage, estimated charges and invoices, and
   payment history per invoice.
 
@@ -164,8 +165,7 @@ Stop the containers with `docker compose down`. Add `-v` to delete the data too.
 ## Known limitations
 
 - The Stripe adapter has not been run against the real Stripe test API.
-- Portal sign-in links are not sent by email, so the portal cannot be used in production yet. Customers cannot save a
-  payment method there themselves.
+- Portal sign-in links are not sent by email, so the portal cannot be used in production yet.
 - There is one Stripe account for the whole installation. Paying out to each business would need Stripe Connect.
 - No refunds, disputes or partial payments. Payments that need a person's decision appear only in the logs.
 - A payment that needs extra authentication from the cardholder counts as failed. The customer has to save a method again.
@@ -187,7 +187,7 @@ Stop the containers with `docker compose down`. Add `-v` to delete the data too.
 
 None of this exists yet.
 
-1. **Interface:** email delivery and payment methods in the customer portal, revenue dashboards, and member management.
+1. **Interface:** email delivery, revenue dashboards, and member management.
 2. **Operations:** container images, metrics, tracing, dependency updates, end-to-end tests and a load test.
 
 ## License

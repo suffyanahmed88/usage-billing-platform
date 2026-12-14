@@ -73,7 +73,7 @@ Rules that the database enforces, whatever the application does:
 
 | Rule                                                                                | Mechanism                                                     |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| The portal shows one customer, read-only                                            | Second role with its own policies and column grants           |
+| The portal role reads one customer and writes nothing                               | Second role with its own policies and column grants           |
 | Rows are visible only to their organisation                                         | Row-level security on every tenant table                      |
 | A row cannot reference another organisation's row                                   | Foreign keys that include `organization_id`                   |
 | Published plan versions and their prices never change                               | Triggers                                                      |
@@ -109,7 +109,8 @@ customer of one organisation, in every table and also in queries without any fil
 - the customer's own usage, balance and subscription
 - only the plans and prices that this customer has or had, because others may have negotiated different ones
 
-The role cannot write. Column grants hide what is internal: the reason for voiding an invoice, decline codes, external
+The role cannot write. The one change that customers can start, saving a payment method, has its own function outside this
+role. Column grants hide what is internal: the reason for voiding an invoice, decline codes, external
 IDs and everything that identifies the customer at the payment provider. It has no access to the audit log. The reason
 on a credit note is visible, and the staff form says so.
 
@@ -248,6 +249,7 @@ can change plans.
 | Ingestion rate          | 600 requests per minute per API key (`INGEST_RATE_LIMIT`)                                                                   |
 | Sign-in attempts        | 10 per email address in 15 minutes (`SIGN_IN_RATE_LIMIT`)                                                                   |
 | Portal links            | 5 requests per email address and 5 links per customer in 15 minutes (`PORTAL_LINK_RATE_LIMIT`)                              |
+| Portal payment pages    | 10 per customer and hour                                                                                                    |
 | Page size               | 25 by default, 100 at most, keyset pagination                                                                               |
 | Prices / tiers          | 20 prices per plan version, 20 tiers per price                                                                              |
 | Postgres pool           | 10 connections per process (`DATABASE_POOL_MAX`)                                                                            |
