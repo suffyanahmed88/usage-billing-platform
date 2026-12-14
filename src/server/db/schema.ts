@@ -43,6 +43,48 @@ export interface Customers {
   usage_closed_through: Date | null;
 }
 
+export interface DocumentCounters {
+  kind: string;
+  last_value: bigint;
+  organization_id: string;
+}
+
+export interface InvoiceLines {
+  amount_minor: bigint;
+  description: string;
+  details: Generated<unknown>;
+  id: Generated<string>;
+  invoice_id: string;
+  kind: string;
+  meter_id: string | null;
+  organization_id: string;
+  position: number;
+  price_id: string;
+  quantity: string | null;
+  service_end: Date;
+  service_start: Date;
+}
+
+export interface Invoices {
+  created_at: Generated<Date>;
+  currency: string;
+  customer_id: string;
+  due_at: Date | null;
+  finalized_at: Date | null;
+  id: Generated<string>;
+  number: string | null;
+  organization_id: string;
+  period_end: Date;
+  period_start: Date;
+  plan_version_id: string;
+  sequence: bigint | null;
+  status: Generated<string>;
+  subscription_id: string;
+  total_minor: bigint;
+  void_reason: string | null;
+  voided_at: Date | null;
+}
+
 export interface Memberships {
   created_at: Generated<Date>;
   organization_id: string;
@@ -138,6 +180,9 @@ export interface DB {
   api_keys: ApiKeys;
   audit_log: AuditLog;
   customers: Customers;
+  document_counters: DocumentCounters;
+  invoice_lines: InvoiceLines;
+  invoices: Invoices;
   memberships: Memberships;
   meters: Meters;
   organizations: Organizations;
