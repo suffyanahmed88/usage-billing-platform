@@ -29,6 +29,8 @@ Built with Next.js, TypeScript, PostgreSQL and Redis.
 - **Customer portal:** customers sign in with a single-use link, see their own usage, invoices, payments, credit notes
   and balance, and save a payment method on the provider's page. The database separates customers of the same business
   from each other.
+- **Revenue page:** recurring revenue, outstanding amounts, failed payments, usage revenue and credits per currency, with
+  [written definitions](docs/architecture.md#revenue-figures), and the payments that need a person's decision.
 - **Interface:** sign-in, plan list and creation, customer pages with live usage, estimated charges and invoices, and
   payment history per invoice.
 
@@ -167,7 +169,7 @@ Stop the containers with `docker compose down`. Add `-v` to delete the data too.
 - The Stripe adapter has not been run against the real Stripe test API.
 - Portal sign-in links are not sent by email, so the portal cannot be used in production yet.
 - There is one Stripe account for the whole installation. Paying out to each business would need Stripe Connect.
-- No refunds, disputes or partial payments. Payments that need a person's decision appear only in the logs.
+- No refunds, disputes or partial payments.
 - A payment that needs extra authentication from the cardholder counts as failed. The customer has to save a method again.
 - Organisations, users and roles can only be created by the seed. There is no sign-up, password reset or member
   management, and a user with several organisations always signs in to the oldest one.
@@ -187,7 +189,7 @@ Stop the containers with `docker compose down`. Add `-v` to delete the data too.
 
 None of this exists yet.
 
-1. **Interface:** email delivery, revenue dashboards, and member management.
+1. **Interface:** email delivery and member management.
 2. **Operations:** container images, metrics, tracing, dependency updates, end-to-end tests and a load test.
 
 ## License

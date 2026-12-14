@@ -7,6 +7,15 @@ const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: '
 /** Billing dates are UTC, so they are shown in UTC whatever the reader's timezone. */
 export const formatDate = (value: Date) => date.format(value);
 
+const month = new Intl.DateTimeFormat('en-GB', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** Takes a month such as "2027-02". */
+export const formatMonth = (value: string) => month.format(new Date(`${value}-01T00:00:00Z`));
+
 export function formatQuantity(quantity: string): string {
   const value = ExactDecimal.parse(quantity).toString();
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 }).format(

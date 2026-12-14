@@ -181,6 +181,12 @@ dl.facts dd {
   margin: 0;
   font-weight: 600;
 }
+dl.facts dd.figure {
+  font-size: 1.5rem;
+}
+dl.facts dd.small {
+  font-weight: 400;
+}
 
 .field {
   display: grid;

@@ -47,5 +47,5 @@ provider's customer and payment method IDs.
 ## Consequences
 
 - While the provider is unreachable, affected invoices stay in `processing` and cannot be voided.
-- `needs_review` has no screen yet. Somebody has to act on the error log.
+- Payments marked `needs_review` are listed on the revenue page. The refund itself has to be made at the provider.
 - A charge rejected by the provider for a technical reason, such as a deleted customer, counts as a failed attempt.

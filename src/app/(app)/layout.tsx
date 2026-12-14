@@ -13,6 +13,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <header className="topbar">
         <strong>{session.organizationName}</strong>
         <nav aria-label="Main">
+          <Link href="/revenue">Revenue</Link>
           <Link href="/customers">Customers</Link>
           <Link href="/plans">Plans</Link>
         </nav>

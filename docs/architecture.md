@@ -63,6 +63,7 @@ erDiagram
   customers ||--o{ payment_accounts : "known to provider as"
   invoices ||--o| invoice_collections : "retry schedule"
   invoices ||--o{ payment_attempts : "collected by"
+  payment_attempts ||--o| payment_reviews : "needs a decision"
   invoices ||--o{ credit_notes : "corrected by"
   credit_notes ||--|{ credit_note_lines : contains
   invoice_lines ||--o{ credit_note_lines : "credited by"
@@ -240,6 +241,34 @@ Shares of the same fee always add up to exactly that fee. A property test checks
 shortened. A customer who moves between two plans with a free allowance gets both allowances in that period. Only staff
 can change plans.
 
+## Revenue figures
+
+The revenue page shows each currency on its own. Amounts are never converted or added across currencies. All figures are
+computed from the billing records when the page opens.
+
+| Figure                    | Definition                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Monthly recurring revenue | Fixed fees of active subscriptions, now. A yearly fee counts with a twelfth, and the total is rounded once. Usage is not included                              |
+| Outstanding               | What customers still owe on finalised invoices, now, including payments in progress                                                                            |
+| Failed payments           | The part of "outstanding" whose last payment attempt failed, now. An invoice counts once, however often it was tried                                           |
+| Usage revenue             | Usage lines of the invoices that were finalised in a month (UTC), before credits. Because billing is in arrears, this is usually the usage of the month before |
+| Credits                   | All credit notes issued in a month (UTC), for fixed fees and usage                                                                                             |
+
+How corrections affect them:
+
+|                               | Recurring revenue                      | Outstanding and failed payments                                                          | Usage revenue                                                    | Credits                                              |
+| ----------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------- |
+| Plan change                   | The new fee counts at once and in full | Nothing until the invoice, which has prorated fees                                       | Nothing until the invoice, which has usage at both plans' prices | No effect                                            |
+| Cancellation                  | Counts until the subscription ends     | No effect                                                                                | No effect                                                        | No effect                                            |
+| Credit note                   | No effect                              | Reduced by what was still owed. A surplus becomes customer balance and is not shown here | No effect, also not on past months                               | Added to the month of the credit note                |
+| Void invoice                  | No effect                              | Removed                                                                                  | Removed, also from a past month                                  | No effect. An invoice with credits cannot be voided  |
+| Payment from customer balance | No effect                              | Reduced                                                                                  | No effect                                                        | No effect. The credit was counted when it was issued |
+
+Drafts count nowhere. `tests/integration/revenue.test.ts` checks these rules against figures worked out by hand.
+
+The same page lists payments that need a decision: the provider reports a success, but applying it could mean that money
+moved twice or in the wrong amount. A person settles such a payment at the provider and then marks it as settled here.
+
 ## Limits and defaults
 
 | Resource                | Limit                                                                                                                       |
@@ -292,6 +321,9 @@ fail, because unlimited password guessing is worse than a short outage.
 
 ## Trade-offs to know about
 
+- **The revenue figures are computed, not stored**, so they cannot disagree with the invoices. The cost grows with the
+  number of invoices: adding up what is outstanding took about 2 seconds for 50,000 synthetic invoices on a development
+  laptop. Much larger tenants would need a stored summary.
 - **Late usage is billed at the open period's prices and tiers.** Recalculating the closed period would be more exact,
   but would mean a credit note and a new charge whenever an event arrives late.
 - **Billing in arrears** keeps an invoice a pure function of period, prices and usage. Businesses that want fixed
