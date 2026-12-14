@@ -49,6 +49,22 @@ export interface DocumentCounters {
   organization_id: string;
 }
 
+export interface InvoiceBalances {
+  customer_id: string | null;
+  invoice_id: string | null;
+  organization_id: string | null;
+  outstanding_minor: bigint | null;
+  paid_minor: bigint | null;
+  payment_status: string | null;
+}
+
+export interface InvoiceCollections {
+  failed_attempts: Generated<number>;
+  invoice_id: string;
+  next_attempt_at: Date | null;
+  organization_id: string;
+}
+
 export interface InvoiceLines {
   amount_minor: bigint;
   description: string;
@@ -105,6 +121,37 @@ export interface Organizations {
   created_at: Generated<Date>;
   id: Generated<string>;
   name: string;
+}
+
+export interface PaymentAccounts {
+  created_at: Generated<Date>;
+  customer_id: string;
+  organization_id: string;
+  payment_method_id: string | null;
+  payment_method_saved_at: Date | null;
+  payment_method_setup_id: string | null;
+  provider: string;
+  provider_customer_id: string;
+}
+
+export interface PaymentAttempts {
+  amount_minor: bigint;
+  attempt_number: number;
+  check_count: Generated<number>;
+  created_at: Date;
+  currency: string;
+  failure_code: string | null;
+  id: Generated<string>;
+  idempotency_key: Generated<string>;
+  invoice_id: string;
+  next_check_at: Date | null;
+  organization_id: string;
+  payment_method_id: string;
+  provider: string;
+  provider_customer_id: string;
+  provider_payment_id: string | null;
+  settled_at: Date | null;
+  status: Generated<string>;
 }
 
 export interface Plans {
@@ -176,16 +223,29 @@ export interface Users {
   password_hash: string;
 }
 
+export interface WebhookEvents {
+  event_id: string;
+  object_id: string;
+  outcome: string;
+  provider: string;
+  received_at: Date;
+  type: string;
+}
+
 export interface DB {
   api_keys: ApiKeys;
   audit_log: AuditLog;
   customers: Customers;
   document_counters: DocumentCounters;
+  invoice_balances: InvoiceBalances;
+  invoice_collections: InvoiceCollections;
   invoice_lines: InvoiceLines;
   invoices: Invoices;
   memberships: Memberships;
   meters: Meters;
   organizations: Organizations;
+  payment_accounts: PaymentAccounts;
+  payment_attempts: PaymentAttempts;
   plan_versions: PlanVersions;
   plans: Plans;
   prices: Prices;
@@ -193,4 +253,5 @@ export interface DB {
   subscriptions: Subscriptions;
   usage_events: UsageEvents;
   users: Users;
+  webhook_events: WebhookEvents;
 }

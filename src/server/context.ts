@@ -4,6 +4,7 @@ import type { Actor } from '@/domain/access';
 import type { Env } from '@/config/env';
 import type { Database } from './db/pool';
 import type { TenantScope } from './db/tenant';
+import type { PaymentProvider } from './payments/provider';
 
 /** Long-lived dependencies. `now` is injected so tests and the seed can control time. */
 export interface AppDeps {
@@ -11,6 +12,7 @@ export interface AppDeps {
   db: Database;
   redis: Redis;
   logger: Logger;
+  payments: PaymentProvider;
   now: () => Date;
 }
 

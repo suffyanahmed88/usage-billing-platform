@@ -13,12 +13,17 @@ export const voidInvoiceSchema = z.strictObject({ reason: z.string().trim().min(
 
 export type InvoiceStatus = 'draft' | 'finalized' | 'void';
 
+/** Derived from the payment attempts. Drafts and void invoices keep their own status here. */
+export type PaymentStatus = 'draft' | 'void' | 'unpaid' | 'processing' | 'payment_failed' | 'paid';
+
 export interface InvoiceSummary {
   id: string;
   number: string | null;
   status: InvoiceStatus;
   currency: Currency;
   totalMinor: bigint;
+  paymentStatus: PaymentStatus;
+  outstandingMinor: bigint;
   periodStart: Date;
   periodEnd: Date;
   finalizedAt: Date | null;
@@ -35,6 +40,16 @@ export interface InvoiceLine {
   details: ChargeLine['details'];
 }
 
+export interface PaymentAttempt {
+  id: string;
+  attemptNumber: number;
+  status: 'pending' | 'succeeded' | 'failed';
+  amountMinor: bigint;
+  failureCode: string | null;
+  createdAt: Date;
+  settledAt: Date | null;
+}
+
 export interface Invoice extends InvoiceSummary {
   customerId: string;
   customerName: string;
@@ -43,6 +58,8 @@ export interface Invoice extends InvoiceSummary {
   voidedAt: Date | null;
   voidReason: string | null;
   lines: InvoiceLine[];
+  payments: PaymentAttempt[];
+  nextPaymentAttemptAt: Date | null;
 }
 
 const SUMMARY_COLUMNS = [
@@ -51,22 +68,36 @@ const SUMMARY_COLUMNS = [
   'i.status',
   'i.currency',
   'i.total_minor as totalMinor',
+  'b.payment_status as paymentStatus',
+  'b.outstanding_minor as outstandingMinor',
   'i.period_start as periodStart',
   'i.period_end as periodEnd',
   'i.finalized_at as finalizedAt',
   'i.due_at as dueAt',
 ] as const;
 
-const typed = <T extends { status: string; currency: string }>(row: T) => ({
+const typed = <
+  T extends {
+    status: string;
+    currency: string;
+    paymentStatus: string | null;
+    outstandingMinor: bigint | null;
+  },
+>(
+  row: T,
+) => ({
   ...row,
   status: row.status as InvoiceStatus,
   currency: parseCurrency(row.currency),
+  // View columns are typed as nullable because Postgres does not track it. These never are.
+  paymentStatus: row.paymentStatus as PaymentStatus,
+  outstandingMinor: row.outstandingMinor ?? 0n,
 });
 
-async function lockInvoice({ tx, organizationId }: TenantScope, id: string) {
+export async function lockInvoice({ tx, organizationId }: TenantScope, id: string) {
   const invoice = await tx
     .selectFrom('invoices')
-    .select(['id', 'status'])
+    .select(['id', 'status', 'currency', 'customer_id as customerId', 'total_minor as totalMinor'])
     .where('organization_id', '=', organizationId)
     .where('id', '=', id)
     .forUpdate()
@@ -110,6 +141,12 @@ export async function finalizeInvoice(deps: AppDeps, call: CallContext, id: stri
       .where('organization_id', '=', organizationId)
       .where('id', '=', id)
       .execute();
+    if (invoice.totalMinor > 0n) {
+      await tx
+        .insertInto('invoice_collections')
+        .values({ organization_id: organizationId, invoice_id: id, next_attempt_at: now })
+        .execute();
+    }
     await recordAudit(scope, call, {
       action: 'invoice.finalized',
       entityType: 'invoice',
@@ -119,7 +156,7 @@ export async function finalizeInvoice(deps: AppDeps, call: CallContext, id: stri
   });
 }
 
-/** Cancels a finalised invoice. The number, lines and amounts stay on record. */
+/** Cancels an unpaid finalised invoice. The number, lines and amounts stay on record. */
 export async function voidInvoice(
   deps: AppDeps,
   call: CallContext,
@@ -132,6 +169,25 @@ export async function voidInvoice(
     if (invoice.status !== 'finalized') {
       throw conflict('invoice_not_finalized', `A ${invoice.status} invoice cannot be voided.`);
     }
+    const livePayment = await scope.tx
+      .selectFrom('payment_attempts')
+      .select('status')
+      .where('organization_id', '=', scope.organizationId)
+      .where('invoice_id', '=', id)
+      .where('status', 'in', ['pending', 'succeeded'])
+      .executeTakeFirst();
+    if (livePayment) {
+      throw conflict(
+        livePayment.status === 'succeeded' ? 'invoice_paid' : 'payment_in_progress',
+        'An invoice cannot be voided when it is paid or a payment is in progress.',
+      );
+    }
+    await scope.tx
+      .updateTable('invoice_collections')
+      .set({ next_attempt_at: null })
+      .where('organization_id', '=', scope.organizationId)
+      .where('invoice_id', '=', id)
+      .execute();
     await scope.tx
       .updateTable('invoices')
       .set({ status: 'void', voided_at: deps.now(), void_reason: input.reason })
@@ -157,6 +213,7 @@ export async function listInvoices(
     const { customerId, cursor, limit } = filter;
     const rows = await tx
       .selectFrom('invoices as i')
+      .innerJoin('invoice_balances as b', 'b.invoice_id', 'i.id')
       .select(SUMMARY_COLUMNS)
       .where('i.organization_id', '=', organizationId)
       .$if(customerId !== undefined, (q) => q.where('i.customer_id', '=', customerId ?? ''))
@@ -173,6 +230,8 @@ export async function getInvoice(deps: AppDeps, call: CallContext, id: string): 
   return withTenant(deps.db, call.organizationId, async ({ tx, organizationId }) => {
     const invoice = await tx
       .selectFrom('invoices as i')
+      .innerJoin('invoice_balances as b', 'b.invoice_id', 'i.id')
+      .leftJoin('invoice_collections as ic', 'ic.invoice_id', 'i.id')
       .innerJoin('customers as c', 'c.id', 'i.customer_id')
       .innerJoin('plan_versions as v', 'v.id', 'i.plan_version_id')
       .innerJoin('plans as p', 'p.id', 'v.plan_id')
@@ -184,6 +243,7 @@ export async function getInvoice(deps: AppDeps, call: CallContext, id: string): 
         'v.version as planVersion',
         'i.voided_at as voidedAt',
         'i.void_reason as voidReason',
+        'ic.next_attempt_at as nextPaymentAttemptAt',
       ])
       .where('i.organization_id', '=', organizationId)
       .where('i.id', '=', id)
@@ -205,8 +265,27 @@ export async function getInvoice(deps: AppDeps, call: CallContext, id: string): 
       .where('l.invoice_id', '=', id)
       .orderBy('l.position')
       .execute();
+    const payments = await tx
+      .selectFrom('payment_attempts')
+      .select([
+        'id',
+        'attempt_number as attemptNumber',
+        'status',
+        'amount_minor as amountMinor',
+        'failure_code as failureCode',
+        'created_at as createdAt',
+        'settled_at as settledAt',
+      ])
+      .where('organization_id', '=', organizationId)
+      .where('invoice_id', '=', id)
+      .orderBy('attempt_number')
+      .execute();
     return {
       ...typed(invoice),
+      payments: payments.map((payment) => ({
+        ...payment,
+        status: payment.status as PaymentAttempt['status'],
+      })),
       lines: lines.map((line) => ({ ...line, details: line.details as ChargeLine['details'] })),
     };
   });

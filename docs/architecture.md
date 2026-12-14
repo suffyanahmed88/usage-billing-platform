@@ -19,6 +19,7 @@ flowchart LR
     services --> domain
   end
   services --> pg[("PostgreSQL: source of truth")]
+  services <-- "charges, signed webhooks" --> provider["Payment provider: fake or Stripe test mode"]
   web -- "rate limits" --> redis[("Redis")]
   worker -- "job queue" --> redis
 ```
@@ -55,20 +56,26 @@ erDiagram
   subscriptions ||--o{ invoices : "billed by"
   invoices ||--|{ invoice_lines : contains
   organizations ||--o| document_counters : "numbers invoices"
+  customers ||--o{ payment_accounts : "known to provider as"
+  invoices ||--o| invoice_collections : "retry schedule"
+  invoices ||--o{ payment_attempts : "collected by"
 ```
 
 Rules that the database enforces, whatever the application does:
 
-| Rule                                                  | Mechanism                                                     |
-| ----------------------------------------------------- | ------------------------------------------------------------- |
-| Rows are visible only to their organisation           | Row-level security on every tenant table                      |
-| A row cannot reference another organisation's row     | Foreign keys that include `organization_id`                   |
-| Published plan versions and their prices never change | Triggers                                                      |
-| One usage event per client event ID                   | Primary key `(organization_id, event_id)`                     |
-| One active subscription per customer                  | Partial unique index                                          |
-| One invoice per subscription and period               | Unique key `(organization_id, subscription_id, period_start)` |
-| Finalised invoices are frozen and match their lines   | Triggers on `invoices` and `invoice_lines`                    |
-| Usage events and the audit log are append-only        | The application role has no update or delete grant            |
+| Rule                                                              | Mechanism                                                     |
+| ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| Rows are visible only to their organisation                       | Row-level security on every tenant table                      |
+| A row cannot reference another organisation's row                 | Foreign keys that include `organization_id`                   |
+| Published plan versions and their prices never change             | Triggers                                                      |
+| One usage event per client event ID                               | Primary key `(organization_id, event_id)`                     |
+| One active subscription per customer                              | Partial unique index                                          |
+| One invoice per subscription and period                           | Unique key `(organization_id, subscription_id, period_start)` |
+| Finalised invoices are frozen and match their lines               | Triggers on `invoices` and `invoice_lines`                    |
+| One live payment attempt per invoice                              | Partial unique index                                          |
+| Successful payments never change; a paid invoice cannot be voided | Triggers                                                      |
+| A webhook event is applied once                                   | Primary key `(provider, event_id)`                            |
+| Usage events and the audit log are append-only                    | The application role has no update or delete grant            |
 
 ## Tenant isolation
 
@@ -77,8 +84,9 @@ and switches to the `billing_app` role. The policies compare every row with that
 the transaction, so pooled connections cannot carry them over. The organisation always comes from the session or
 API key, never from request input.
 
-Five lookups run outside a tenant because the tenant is not known yet: sign-in, session, API key, due subscriptions
-and abandoned drafts. [ADR 0001](adr/0001-sql-first-data-layer-with-row-level-security.md) covers the trade-offs.
+A few queries run outside a tenant because the tenant is not known yet: sign-in, session and API key lookups, the
+worker's four scans for due work, and the record of received webhook events. A webhook is verified first, and its changes
+are then made inside the tenant that we stored with the charge at the provider. [ADR 0001](adr/0001-sql-first-data-layer-with-row-level-security.md) covers the trade-offs.
 
 ## From usage to invoice
 
@@ -115,6 +123,42 @@ short transaction, so the counter is not locked while usage is summed. Voided in
 
 Lock order is always customer, subscription, invoice, counter.
 
+## From invoice to payment
+
+```mermaid
+sequenceDiagram
+  participant J as Worker or user
+  participant P as Postgres
+  participant V as Payment provider
+  J->>P: lock invoice, insert pending attempt with idempotency key
+  J->>V: create charge (moves no money)
+  J->>P: store charge ID
+  J->>V: confirm charge
+  alt definite answer
+    J->>P: succeeded or failed, schedule a retry if failed
+  else timeout or crash
+    Note over J,P: attempt stays pending and blocks other attempts
+    J->>V: later: read the charge, continue from its real state
+  end
+  V-->>P: signed webhook, same function, any order, once per event ID
+```
+
+The payment status is never stored on the invoice. The view `invoice_balances` derives it:
+
+| Status           | Meaning                                                       |
+| ---------------- | ------------------------------------------------------------- |
+| `unpaid`         | Finalised, nothing attempted yet                              |
+| `processing`     | An attempt has no known outcome. No other attempt can start   |
+| `payment_failed` | The latest attempt failed. Automatic retries may still follow |
+| `paid`           | Nothing is outstanding                                        |
+
+**Retries after a decline** follow 1, 3, 5 and 7 days later, so there are at most five automatic attempts. After that
+the invoice waits for a person or for a new payment method, which starts the schedule again. Owners and admins can
+collect at any time.
+
+**Provider downtime is not a decline.** It does not use up a retry. [ADR 0003](adr/0003-payments-without-double-charging.md)
+explains the design and what it leaves open.
+
 ## Billing rules
 
 | Topic         | Rule                                                                                                                         |
@@ -135,26 +179,31 @@ Lock order is always customer, subscription, invoice, counter.
 
 ## Limits and defaults
 
-| Resource             | Limit                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| Request body         | 64 KB; 512 KB for usage ingestion                                                    |
-| Events per request   | 500                                                                                  |
-| Ingestion rate       | 600 requests per minute per API key (`INGEST_RATE_LIMIT`)                            |
-| Sign-in attempts     | 10 per email address in 15 minutes (`SIGN_IN_RATE_LIMIT`)                            |
-| Page size            | 25 by default, 100 at most, keyset pagination                                        |
-| Prices / tiers       | 20 prices per plan version, 20 tiers per price                                       |
-| Postgres pool        | 10 connections per process (`DATABASE_POOL_MAX`)                                     |
-| Postgres timeouts    | 5 s to connect, 15 s per statement, 15 s idle in a transaction                       |
-| Redis timeouts (web) | 3 s to connect, 2 s per command, one retry                                           |
-| Worker               | 5 jobs at once; one sweep per minute queues at most 500 subscriptions and 500 drafts |
-| Job retries          | 5 attempts, exponential backoff from 2 s with 50% jitter                             |
-| Job history          | 1,000 completed (24 h) and 1,000 failed (7 days)                                     |
-| Catch-up per job     | 24 periods of one subscription                                                       |
-| Worker shutdown      | Waits up to 25 s for running jobs                                                    |
-| Session lifetime     | 7 days                                                                               |
+| Resource             | Limit                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Request body         | 64 KB; 512 KB for usage ingestion                                                                                           |
+| Events per request   | 500                                                                                                                         |
+| Ingestion rate       | 600 requests per minute per API key (`INGEST_RATE_LIMIT`)                                                                   |
+| Sign-in attempts     | 10 per email address in 15 minutes (`SIGN_IN_RATE_LIMIT`)                                                                   |
+| Page size            | 25 by default, 100 at most, keyset pagination                                                                               |
+| Prices / tiers       | 20 prices per plan version, 20 tiers per price                                                                              |
+| Postgres pool        | 10 connections per process (`DATABASE_POOL_MAX`)                                                                            |
+| Postgres timeouts    | 5 s to connect, 15 s per statement, 15 s idle in a transaction                                                              |
+| Redis timeouts (web) | 3 s to connect, 2 s per command, one retry                                                                                  |
+| Worker               | 5 jobs at once; one sweep per minute queues at most 500 items each of subscriptions, drafts, collections and payment checks |
+| Collection attempts  | 5 automatic, 1, 3, 5 and 7 days apart                                                                                       |
+| Payment checks       | After 2 minutes, doubling up to once an hour, until the provider answers                                                    |
+| Stripe requests      | 10 s timeout, 2 retries with the same idempotency key                                                                       |
+| Webhooks             | 256 KB body, signature at most 5 minutes old                                                                                |
+| Job retries          | 5 attempts, exponential backoff from 2 s with 50% jitter                                                                    |
+| Job history          | 1,000 completed (24 h) and 1,000 failed (7 days)                                                                            |
+| Catch-up per job     | 24 periods of one subscription                                                                                              |
+| Worker shutdown      | Waits up to 25 s for running jobs                                                                                           |
+| Session lifetime     | 7 days                                                                                                                      |
 
 These are starting values, not measured optima. Usage is summed by Postgres, so the application receives one row per
-meter. `EXPLAIN` on 300,000 synthetic events confirmed that the sum uses `usage_events_billing_idx`.
+meter. `EXPLAIN` on 300,000 synthetic events confirmed that the sum uses `usage_events_billing_idx`,
+and on 100,000 synthetic invoices that the scan for due collections uses its partial index.
 
 If Redis is down, ingestion continues without a rate limit, because lost usage is lost revenue. Sign-in fails,
 because unlimited password guessing is worse than a short outage.
@@ -162,7 +211,9 @@ because unlimited password guessing is worse than a short outage.
 ## Operations
 
 - **Configuration** is validated at startup. Outside development and test, both processes exit if a database or Redis
-  password is missing or is the development default. An unset `APP_ENV` counts as production.
+  password is missing or is the development default, if no payment provider is chosen, or if the webhook secret is
+  missing or is the development default. An unset `APP_ENV` counts as production. A live Stripe key is refused in every
+  environment.
 - **Health:** `/api/health/live` checks only the process. `/api/health/ready` checks Postgres and Redis.
 - **Logs** are JSON lines with a request or job ID, which the audit log also stores. Error responses include the ID.
   Request bodies, headers, query strings and database error details are not logged.
@@ -180,5 +231,7 @@ because unlimited password guessing is worse than a short outage.
   fees in advance are not served yet.
 - **`usage_events` is one unpartitioned table without retention.** Global uniqueness of event IDs depends on it. Large
   volumes would need partitioning by time and a defined window for detecting duplicates.
+- **`webhook_events` has no retention yet.** It holds one small row per event, without the payload. Rows older than the
+  provider's retry window could be deleted.
 - **Plan changes fit without rework:** charges are computed for a period and a price list, so a mid-period change can
   call the same function once per segment.

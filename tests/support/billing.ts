@@ -4,6 +4,9 @@ import { createPlan } from '@/server/catalog/plans';
 import type { AppDeps, CallContext } from '@/server/context';
 import { createCustomer } from '@/server/customers/customers';
 import { createSubscription } from '@/server/customers/subscriptions';
+import { startPaymentSetup } from '@/server/payments/accounts';
+import { completeFakeSetup } from '@/server/payments/fake-checkout';
+import type { FakePaymentMethod } from '@/server/payments/fake-provider';
 import { ingestUsage, type UsageEventInput } from '@/server/usage/ingest';
 import { createTenant, type TestTenant } from './app';
 
@@ -72,4 +75,18 @@ export async function createBillingFixture(
     }),
     ingest: (...events) => ingestUsage(deps, ingestCall, events),
   };
+}
+
+/** Opens the fake provider's page for the customer. Returns the ID of the setup. */
+export async function openPaymentSetup(deps: AppDeps, fixture: BillingFixture): Promise<string> {
+  const { url } = await startPaymentSetup(deps, fixture.tenant.call, fixture.customerId, '/');
+  return url.slice(url.lastIndexOf('/') + 1);
+}
+
+export async function savePaymentMethod(
+  deps: AppDeps,
+  fixture: BillingFixture,
+  method: FakePaymentMethod,
+): Promise<void> {
+  await completeFakeSetup(deps, randomUUID(), await openPaymentSetup(deps, fixture), method);
 }

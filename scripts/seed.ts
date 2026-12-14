@@ -2,11 +2,15 @@ import { createApiKey } from '@/server/auth/api-keys';
 import { hashPassword } from '@/server/auth/password';
 import { createMeter } from '@/server/catalog/meters';
 import { createPlan } from '@/server/catalog/plans';
-import type { AppDeps, CallContext } from '@/server/context';
+import type { CallContext } from '@/server/context';
 import { createCustomer } from '@/server/customers/customers';
 import { createSubscription } from '@/server/customers/subscriptions';
 import { createDeps } from '@/server/deps';
-import { billSubscription } from '@/server/invoicing/billing-run';
+import { billSubscription, findDueCollections } from '@/server/invoicing/billing-run';
+import { startPaymentSetup } from '@/server/payments/accounts';
+import { collectInvoice } from '@/server/payments/collect';
+import { completeFakeSetup } from '@/server/payments/fake-checkout';
+import type { FakePaymentMethod } from '@/server/payments/fake-provider';
 import { ingestUsage } from '@/server/usage/ingest';
 
 /**
@@ -18,13 +22,15 @@ const PASSWORD = 'demo-password-only';
 const HISTORY_DAYS = 75;
 const DAY_MS = 86_400_000;
 
-const base = createDeps('worker');
 let now = new Date(Date.now() - HISTORY_DAYS * DAY_MS);
-const deps: AppDeps = { ...base, now: () => now };
+const deps = createDeps('worker', () => now);
 
 try {
   if (deps.env.APP_ENV === 'production') {
     throw new Error('Refusing to add demo data: APP_ENV is production.');
+  }
+  if (deps.env.PAYMENT_PROVIDER !== 'fake') {
+    throw new Error('The demo data needs PAYMENT_PROVIDER=fake.');
   }
   const existing = await deps.db
     .selectFrom('organizations')
@@ -87,13 +93,31 @@ async function seed(): Promise<void> {
     ],
   });
 
-  const customers = [
-    { externalId: 'northwind', name: 'Northwind Demo Ltd', plan: scale, dailyCalls: 14_000 },
-    { externalId: 'contoso', name: 'Contoso Demo Inc', plan: starter, dailyCalls: 2_100 },
+  const customers: {
+    externalId: string;
+    name: string;
+    plan: typeof scale;
+    dailyCalls: number;
+    paymentMethod?: FakePaymentMethod;
+  }[] = [
+    {
+      externalId: 'northwind',
+      name: 'Northwind Demo Ltd',
+      plan: scale,
+      dailyCalls: 14_000,
+      paymentMethod: 'pm_fake_success',
+    },
+    {
+      externalId: 'contoso',
+      name: 'Contoso Demo Inc',
+      plan: starter,
+      dailyCalls: 2_100,
+      paymentMethod: 'pm_fake_declined',
+    },
     { externalId: 'fabrikam', name: 'Fabrikam Demo GmbH', plan: starter, dailyCalls: 600 },
   ];
   const subscriptions: string[] = [];
-  for (const { externalId, name, plan } of customers) {
+  for (const { externalId, name, plan, paymentMethod } of customers) {
     const email = `billing@${externalId}.example.test`;
     const customer = await createCustomer(deps, call, { externalId, name, email });
     const { id } = await createSubscription(deps, call, {
@@ -101,6 +125,11 @@ async function seed(): Promise<void> {
       planVersionId: plan.latestVersion.id,
     });
     subscriptions.push(id);
+    if (paymentMethod) {
+      const { url } = await startPaymentSetup(deps, call, customer.id, '/customers');
+      const setupId = url.slice(url.lastIndexOf('/') + 1);
+      await completeFakeSetup(deps, call.requestId, setupId, paymentMethod);
+    }
   }
   await createCustomer(deps, call, { externalId: 'tailspin', name: 'Tailspin Demo (no plan)' });
 
@@ -130,6 +159,11 @@ async function seed(): Promise<void> {
       }),
     );
     for (const id of subscriptions) await billSubscription(deps, call, id);
+    for (const { organizationId, invoiceId } of await findDueCollections(deps, 100)) {
+      if (organizationId === call.organizationId) {
+        await collectInvoice(deps, call, invoiceId, 'scheduled');
+      }
+    }
   }
 
   const { key } = await createApiKey(deps, call, { name: 'Demo ingestion key' });

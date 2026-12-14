@@ -9,7 +9,8 @@ const securityHeaders = [
     // Script and style sources are not restricted yet: Next.js inlines its bootstrap script, so a
     // strict policy needs per-request nonces. See "Known limitations" in the README.
     key: 'Content-Security-Policy',
-    value: "base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+    value:
+      "base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; object-src 'none'",
   },
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
 ];

@@ -39,7 +39,13 @@ const endpoints = Object.entries(modules).flatMap(([file, module]) =>
       : [],
   ),
 );
-const PUBLIC = ['GET /api/health/live', 'GET /api/health/ready', 'POST /api/v1/auth/sign-in'];
+// Webhooks are authenticated by their signature, which payments.test.ts covers.
+const PUBLIC = [
+  'POST /api/webhooks/[provider]',
+  'GET /api/health/live',
+  'GET /api/health/ready',
+  'POST /api/v1/auth/sign-in',
+];
 
 const params = Promise.resolve(
   Object.fromEntries(

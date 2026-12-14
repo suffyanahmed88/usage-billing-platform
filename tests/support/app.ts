@@ -4,6 +4,7 @@ import { parseEnv, type Env } from '@/config/env';
 import type { Role } from '@/domain/access';
 import { hashPassword } from '@/server/auth/password';
 import type { AppDeps, CallContext } from '@/server/context';
+import { createPaymentProvider } from '@/server/payments/create-provider';
 import { createRedis } from '@/server/redis/client';
 import { TEST_DATABASE_URL, TEST_REDIS_URL } from './config';
 import { connectTestDatabase, createOrganization } from './database';
@@ -24,15 +25,19 @@ export function createTestApp(overrides: Partial<Env> = {}): TestApp {
       APP_ORIGIN: 'http://localhost:3200',
       DATABASE_URL: TEST_DATABASE_URL,
       REDIS_URL: TEST_REDIS_URL,
+      PAYMENT_WEBHOOK_SECRET: 'whsec_used_in_tests_only',
     }),
     ...overrides,
   };
+  const redis = createRedis(TEST_REDIS_URL, () => undefined);
+  const clock = () => now ?? new Date();
   const deps: AppDeps = {
     env,
     db: connectTestDatabase(),
-    redis: createRedis(TEST_REDIS_URL, () => undefined),
+    redis,
+    payments: createPaymentProvider({ env, redis, now: clock }),
     logger,
-    now: () => now ?? new Date(),
+    now: clock,
   };
   return {
     deps,

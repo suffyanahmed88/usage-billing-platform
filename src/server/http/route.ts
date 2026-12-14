@@ -15,6 +15,7 @@ const STATUS: Record<ErrorKind, number> = {
   not_found: 404,
   conflict: 409,
   rate_limited: 429,
+  unavailable: 503,
 };
 
 export interface RequestScope<Params> {
@@ -89,7 +90,8 @@ export function publicRoute<Params = Record<string, never>>(
       durationMs: Math.round(performance.now() - started),
       ...(failure instanceof AppError ? { code: failure.code } : {}),
     };
-    if (response.status >= 500) logger.error({ ...entry, err: failure }, 'request failed');
+    if (response.status >= 500 && !(failure instanceof AppError))
+      logger.error({ ...entry, err: failure }, 'request failed');
     else logger.info(entry, 'request');
     return response;
   };

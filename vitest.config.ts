@@ -26,6 +26,7 @@ export default defineConfig({
             DATABASE_URL: TEST_DATABASE_URL,
             REDIS_URL: TEST_REDIS_URL,
             LOG_LEVEL: 'silent',
+            PAYMENT_WEBHOOK_SECRET: 'whsec_used_in_tests_only',
           },
         },
       },

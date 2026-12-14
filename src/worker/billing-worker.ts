@@ -5,9 +5,12 @@ import type { AppDeps, CallContext } from '@/server/context';
 import {
   billSubscription,
   findAbandonedDrafts,
+  findDueCollections,
   findDueSubscriptions,
+  findUnsettledAttempts,
 } from '@/server/invoicing/billing-run';
 import { finalizeInvoice } from '@/server/invoicing/invoices';
+import { collectInvoice, resumeAttempt } from '@/server/payments/collect';
 
 const SWEEP_INTERVAL_MS = 60_000;
 /** One sweep queues at most this many jobs per kind. The next sweep picks up the rest. */
@@ -30,6 +33,14 @@ const jobSchema = z.discriminatedUnion('name', [
   z.object({
     name: z.literal('finalize-invoice'),
     data: z.object({ organizationId: z.uuid(), invoiceId: z.uuid() }),
+  }),
+  z.object({
+    name: z.literal('collect-invoice'),
+    data: z.object({ organizationId: z.uuid(), invoiceId: z.uuid() }),
+  }),
+  z.object({
+    name: z.literal('check-payment'),
+    data: z.object({ organizationId: z.uuid(), attemptId: z.uuid() }),
   }),
 ]);
 
@@ -102,28 +113,41 @@ async function processJob(deps: AppDeps, queue: Queue, raw: Job): Promise<void> 
       return;
     case 'finalize-invoice':
       return finalizeInvoice(deps, callFor(job.data.organizationId), job.data.invoiceId);
+    case 'collect-invoice':
+      await collectInvoice(deps, callFor(job.data.organizationId), job.data.invoiceId, 'scheduled');
+      return;
+    case 'check-payment':
+      return resumeAttempt(deps, callFor(job.data.organizationId), job.data.attemptId);
   }
 }
 
 async function sweep(deps: AppDeps, queue: Queue): Promise<void> {
-  const [subscriptions, drafts] = await Promise.all([
+  const [subscriptions, drafts, collections, attempts] = await Promise.all([
     findDueSubscriptions(deps, SWEEP_BATCH),
     findAbandonedDrafts(deps, SWEEP_BATCH),
+    findDueCollections(deps, SWEEP_BATCH),
+    findUnsettledAttempts(deps, SWEEP_BATCH),
   ]);
   // Deduplication skips work that is already queued or running from an earlier sweep.
-  await queue.addBulk([
-    ...subscriptions.map((data) => ({
-      name: 'bill-subscription',
-      data,
-      opts: { deduplication: { id: `bill-${data.subscriptionId}` } },
-    })),
-    ...drafts.map((data) => ({
-      name: 'finalize-invoice',
-      data,
-      opts: { deduplication: { id: `finalize-${data.invoiceId}` } },
-    })),
-  ]);
-  if (subscriptions.length + drafts.length > 0) {
-    deps.logger.info({ due: subscriptions.length, drafts: drafts.length }, 'billing work queued');
-  }
+  const jobs = [
+    ...subscriptions.map((data) => ({ name: 'bill-subscription', data, id: data.subscriptionId })),
+    ...drafts.map((data) => ({ name: 'finalize-invoice', data, id: data.invoiceId })),
+    ...collections.map((data) => ({ name: 'collect-invoice', data, id: data.invoiceId })),
+    ...attempts.map((data) => ({ name: 'check-payment', data, id: data.attemptId })),
+  ].map(({ name, data, id }) => ({
+    name,
+    data,
+    opts: { deduplication: { id: `${name}-${id}` } },
+  }));
+  if (jobs.length === 0) return;
+  await queue.addBulk(jobs);
+  deps.logger.info(
+    {
+      subscriptions: subscriptions.length,
+      drafts: drafts.length,
+      collections: collections.length,
+      unsettledPayments: attempts.length,
+    },
+    'billing work queued',
+  );
 }

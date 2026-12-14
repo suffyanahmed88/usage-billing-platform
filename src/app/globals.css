@@ -158,10 +158,11 @@ table ul {
   color: var(--muted);
   font-size: 0.8125rem;
 }
-.badge[data-status='finalized'] {
+.badge[data-status='paid'] {
   color: var(--ok);
 }
-.badge[data-status='void'] {
+.badge[data-status='void'],
+.badge[data-status='payment_failed'] {
   color: var(--danger);
 }
 
@@ -213,6 +214,19 @@ fieldset {
 legend {
   padding: 0 0.5rem;
   font-weight: 600;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  font-weight: 400;
+}
+.choice input {
+  flex: none;
+  width: 1.25rem;
+  min-height: 1.25rem;
 }
 
 .button {

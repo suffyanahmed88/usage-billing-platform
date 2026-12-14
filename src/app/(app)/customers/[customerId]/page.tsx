@@ -1,13 +1,18 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { can } from '@/domain/access';
 import { formatMoney } from '@/domain/money/money';
 import { getCustomer } from '@/server/customers/customers';
 import { parseId } from '@/server/http/json';
 import { listInvoices, type InvoiceSummary } from '@/server/invoicing/invoices';
+import { getPaymentMethodStatus } from '@/server/payments/accounts';
 import { getCurrentUsage, type CurrentUsage } from '@/server/usage/summary';
+import { ActionButton } from '@/ui/action-button';
 import { formatDate, formatQuantity } from '@/ui/format';
 import { orNotFound, requireSession } from '@/ui/session';
+import { PaymentStatusBadge } from '@/ui/status-badge';
 import { DataTable } from '@/ui/table';
+import { startPaymentSetupAction } from './actions';
 
 export const metadata: Metadata = { title: 'Customer' };
 
@@ -19,9 +24,10 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
   const customer = await orNotFound(
     (async () => getCustomer(deps, call, parseId(customerId, 'Customer')))(),
   );
-  const [usage, invoices] = await Promise.all([
+  const [usage, invoices, method] = await Promise.all([
     getCurrentUsage(deps, call, customer.id),
     listInvoices(deps, call, { customerId: customer.id, limit: INVOICES_SHOWN }),
+    getPaymentMethodStatus(deps, call, customer.id),
   ]);
   return (
     <>
@@ -40,6 +46,22 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
           <UsagePanel usage={usage} />
         ) : (
           <p className="muted">This customer has no active subscription.</p>
+        )}
+      </section>
+      <section className="card" aria-labelledby="payment-heading">
+        <h2 id="payment-heading">Payment method</h2>
+        <p>
+          {method.savedAt
+            ? `Saved on ${formatDate(method.savedAt)}. Invoices are charged automatically.`
+            : 'None saved. Invoices cannot be collected yet.'}
+        </p>
+        {can(call.actor, 'customers:write') && (
+          <ActionButton
+            action={startPaymentSetupAction.bind(null, customer.id)}
+            label={method.savedAt ? 'Replace payment method' : 'Add payment method'}
+            pendingLabel="Opening the payment page…"
+            secondary
+          />
         )}
       </section>
       <section className="card" aria-labelledby="invoices-heading">
@@ -140,9 +162,7 @@ function InvoiceTable({ invoices }: { invoices: InvoiceSummary[] }) {
               {formatDate(invoice.periodStart)} to {formatDate(invoice.periodEnd)}
             </td>
             <td>
-              <span className="badge" data-status={invoice.status}>
-                {invoice.status}
-              </span>
+              <PaymentStatusBadge status={invoice.paymentStatus} />
             </td>
             <td className="number">{formatMoney(invoice.totalMinor, invoice.currency)}</td>
           </tr>

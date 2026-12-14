@@ -14,7 +14,7 @@ export interface InvoiceRef {
 }
 
 /**
- * The two queries below look across organisations, so they run outside a tenant scope. They return
+ * These queries look across organisations, so they run outside a tenant scope. They return
  * only IDs; the work itself happens inside `withTenant`.
  */
 export async function findDueSubscriptions(
@@ -39,6 +39,46 @@ export async function findAbandonedDrafts(deps: AppDeps, limit: number): Promise
     .where('status', '=', 'draft')
     .where('created_at', '<', new Date(deps.now().getTime() - ABANDONED_DRAFT_AGE_MS))
     .orderBy('created_at')
+    .limit(limit)
+    .execute();
+}
+
+export interface PaymentAttemptRef {
+  organizationId: string;
+  attemptId: string;
+}
+
+/** Unpaid invoices whose next try is due and whose customer has a payment method. */
+export async function findDueCollections(deps: AppDeps, limit: number): Promise<InvoiceRef[]> {
+  return deps.db
+    .selectFrom('invoice_collections as ic')
+    .innerJoin('invoices as i', 'i.id', 'ic.invoice_id')
+    .innerJoin('payment_accounts as pa', (join) =>
+      join
+        .onRef('pa.organization_id', '=', 'i.organization_id')
+        .onRef('pa.customer_id', '=', 'i.customer_id'),
+    )
+    .select(['ic.organization_id as organizationId', 'ic.invoice_id as invoiceId'])
+    .where('ic.next_attempt_at', '<=', deps.now())
+    .where('pa.provider', '=', deps.payments.name)
+    .where('pa.payment_method_id', 'is not', null)
+    .orderBy('ic.next_attempt_at')
+    .limit(limit)
+    .execute();
+}
+
+/** Attempts without a known outcome that are due for another look. */
+export async function findUnsettledAttempts(
+  deps: AppDeps,
+  limit: number,
+): Promise<PaymentAttemptRef[]> {
+  return deps.db
+    .selectFrom('payment_attempts')
+    .select(['organization_id as organizationId', 'id as attemptId'])
+    .where('status', '=', 'pending')
+    .where('provider', '=', deps.payments.name)
+    .where('next_check_at', '<=', deps.now())
+    .orderBy('next_check_at')
     .limit(limit)
     .execute();
 }

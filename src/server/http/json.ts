@@ -46,15 +46,11 @@ export function validate<T extends z.ZodType>(schema: T, value: unknown): z.outp
 
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 
-/** Reads a JSON body, giving up as soon as it exceeds the limit rather than after buffering it. */
-export async function readJson<T extends z.ZodType>(
+/** Reads a body as text, giving up as soon as it exceeds the limit rather than after buffering it. */
+export async function readBody(
   request: Request,
-  schema: T,
   maxBytes = DEFAULT_MAX_BODY_BYTES,
-): Promise<z.output<T>> {
-  if (!request.headers.get('content-type')?.startsWith('application/json')) {
-    throw invalid('unsupported_content_type', 'Send the body as application/json.');
-  }
+): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of request.body ?? []) {
@@ -64,9 +60,21 @@ export async function readJson<T extends z.ZodType>(
     }
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+export async function readJson<T extends z.ZodType>(
+  request: Request,
+  schema: T,
+  maxBytes = DEFAULT_MAX_BODY_BYTES,
+): Promise<z.output<T>> {
+  if (!request.headers.get('content-type')?.startsWith('application/json')) {
+    throw invalid('unsupported_content_type', 'Send the body as application/json.');
+  }
+  const body = await readBody(request, maxBytes);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    parsed = JSON.parse(body);
   } catch {
     throw invalid('invalid_json', 'The body is not valid JSON.');
   }

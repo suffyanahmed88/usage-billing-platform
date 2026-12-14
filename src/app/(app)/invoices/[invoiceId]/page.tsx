@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { can } from '@/domain/access';
 import { formatMinorDecimal, formatMoney, type Currency } from '@/domain/money/money';
 import { parseId } from '@/server/http/json';
-import { getInvoice, type InvoiceLine } from '@/server/invoicing/invoices';
+import { getInvoice, type Invoice, type InvoiceLine } from '@/server/invoicing/invoices';
+import { ActionButton } from '@/ui/action-button';
 import { formatDate, formatQuantity } from '@/ui/format';
 import { orNotFound, requireSession } from '@/ui/session';
+import { PaymentStatusBadge } from '@/ui/status-badge';
 import { DataTable } from '@/ui/table';
+import { collectInvoiceAction } from './actions';
 
 export const metadata: Metadata = { title: 'Invoice' };
 
@@ -19,9 +23,7 @@ export default async function InvoicePage({ params }: PageProps<'/invoices/[invo
     <>
       <div className="page-header">
         <h1>{invoice.number ?? 'Draft invoice'}</h1>
-        <span className="badge" data-status={invoice.status}>
-          {invoice.status}
-        </span>
+        <PaymentStatusBadge status={invoice.paymentStatus} />
       </div>
       {invoice.status === 'void' && (
         <p className="alert">
@@ -101,6 +103,68 @@ export default async function InvoicePage({ params }: PageProps<'/invoices/[invo
         </DataTable>
         <p className="muted small">Amounts exclude tax. This demo does not calculate taxes.</p>
       </div>
+      {invoice.status === 'finalized' && (
+        <section className="card" aria-labelledby="payments-heading">
+          <h2 id="payments-heading">Payments</h2>
+          <PaymentPanel invoice={invoice} now={deps.now()} />
+          {can(call.actor, 'invoices:write') &&
+            invoice.outstandingMinor > 0n &&
+            invoice.paymentStatus !== 'processing' && (
+              <ActionButton
+                action={collectInvoiceAction.bind(null, invoice.id)}
+                label={`Collect ${formatMoney(invoice.outstandingMinor, invoice.currency)} now`}
+                pendingLabel="Collecting…"
+              />
+            )}
+        </section>
+      )}
+    </>
+  );
+}
+
+const ATTEMPT_LABELS = { pending: 'Processing', succeeded: 'Succeeded', failed: 'Failed' } as const;
+
+function PaymentPanel({ invoice, now }: { invoice: Invoice; now: Date }) {
+  return (
+    <>
+      {invoice.payments.length === 0 ? (
+        <p className="muted">No payment has been attempted yet.</p>
+      ) : (
+        <DataTable label="Payment attempts">
+          <thead>
+            <tr>
+              <th scope="col">Attempt</th>
+              <th scope="col">Started (UTC)</th>
+              <th scope="col">Result</th>
+              <th scope="col" className="number">
+                Amount
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoice.payments.map((payment) => (
+              <tr key={payment.id}>
+                <th scope="row">{payment.attemptNumber}</th>
+                <td>{formatDate(payment.createdAt)}</td>
+                <td>
+                  {ATTEMPT_LABELS[payment.status]}
+                  {payment.failureCode && (
+                    <span className="muted"> ({payment.failureCode.replaceAll('_', ' ')})</span>
+                  )}
+                </td>
+                <td className="number">{formatMoney(payment.amountMinor, invoice.currency)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      )}
+      {invoice.nextPaymentAttemptAt && (
+        <p className="muted small">
+          {invoice.nextPaymentAttemptAt > now
+            ? `Next automatic attempt: ${formatDate(invoice.nextPaymentAttemptAt)}.`
+            : 'Due now. It is collected automatically once the customer has a payment method.'}
+        </p>
+      )}
     </>
   );
 }
