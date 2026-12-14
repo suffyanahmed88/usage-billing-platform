@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/v1/usage-events/route';
 import { createApiKey } from '@/server/auth/api-keys';
 import { getDeps } from '@/server/deps';
@@ -143,6 +143,13 @@ describe('POST /api/v1/usage-events', () => {
     const response = await send({ events: [wireEvent(quantity)] });
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ issues: [{ path: 'events.0.quantity' }] });
+  });
+
+  it('keeps accepting usage while Redis is unavailable', async () => {
+    const outage = vi.spyOn(routeDeps.redis, 'eval').mockRejectedValue(new Error('redis is down'));
+    const response = await send({ events: [wireEvent(1)] });
+    outage.mockRestore();
+    expect(response.status).toBe(200);
   });
 
   it('limits the batch size and the request rate, and needs a valid key', async () => {

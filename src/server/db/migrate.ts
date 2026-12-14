@@ -12,6 +12,7 @@ export async function migrateToLatest(connectionString: string): Promise<string[
     direction: 'up',
     migrationsTable: 'schema_migrations',
     checkOrder: true,
+    singleTransaction: false,
     log: () => undefined,
   });
   return applied.map((migration) => migration.name);
