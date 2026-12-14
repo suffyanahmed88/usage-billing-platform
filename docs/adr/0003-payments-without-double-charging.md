@@ -23,7 +23,7 @@ state. If the answer to the creation was lost, repeating it with the same idempo
 **Webhooks and status checks share one function.** `applyChargeState` accepts any state, in any order, any number of
 times. A success is final. A success that arrives after a failure is believed, because money has moved. If that
 could mean two payments for one invoice, or if the amount differs, nothing changes and the event is logged and stored
-as `needs_review`.
+as `needs_review`. [ADR 0004](0004-credit-notes-and-customer-balance.md) covers invoices that were credited in between.
 
 **Webhook event IDs are stored in the transaction that applies the event.** A duplicate does nothing. A failed
 delivery leaves no trace, so the provider's retry is processed normally.

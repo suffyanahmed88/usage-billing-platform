@@ -3,7 +3,7 @@ import { createPlan } from '@/server/catalog/plans';
 import { cancelSubscription, changePlan } from '@/server/customers/subscriptions';
 import { withTenant } from '@/server/db/tenant';
 import { billSubscription } from '@/server/invoicing/billing-run';
-import { getInvoice } from '@/server/invoicing/invoices';
+import { getInvoice } from '@/server/invoicing/invoice-queries';
 import { getCurrentUsage } from '@/server/usage/current-usage';
 import { createTestApp } from '../support/app';
 import { createBillingFixture, type BillingFixture } from '../support/billing';

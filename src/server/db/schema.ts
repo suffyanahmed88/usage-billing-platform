@@ -33,6 +33,37 @@ export interface AuditLog {
   request_id: string;
 }
 
+export interface CreditNoteLines {
+  amount_minor: bigint;
+  credit_note_id: string;
+  invoice_line_id: string;
+  organization_id: string;
+}
+
+export interface CreditNotes {
+  id: Generated<string>;
+  idempotency_key: string;
+  invoice_id: string;
+  issued_at: Date;
+  number: string;
+  organization_id: string;
+  reason: string;
+  sequence: bigint;
+  total_minor: bigint;
+}
+
+export interface CustomerBalanceEntries {
+  amount_minor: bigint;
+  created_at: Date;
+  credit_note_id: string | null;
+  currency: string;
+  customer_id: string;
+  id: Generated<string>;
+  invoice_id: string;
+  organization_id: string;
+  payment_attempt_id: string | null;
+}
+
 export interface Customers {
   created_at: Generated<Date>;
   email: string | null;
@@ -50,12 +81,15 @@ export interface DocumentCounters {
 }
 
 export interface InvoiceBalances {
+  credited_minor: bigint | null;
   customer_id: string | null;
+  from_balance_minor: bigint | null;
   invoice_id: string | null;
   organization_id: string | null;
   outstanding_minor: bigint | null;
   paid_minor: bigint | null;
   payment_status: string | null;
+  to_balance_minor: bigint | null;
 }
 
 export interface InvoiceCollections {
@@ -243,6 +277,9 @@ export interface WebhookEvents {
 export interface DB {
   api_keys: ApiKeys;
   audit_log: AuditLog;
+  credit_note_lines: CreditNoteLines;
+  credit_notes: CreditNotes;
+  customer_balance_entries: CustomerBalanceEntries;
   customers: Customers;
   document_counters: DocumentCounters;
   invoice_balances: InvoiceBalances;

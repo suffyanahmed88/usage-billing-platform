@@ -6,7 +6,8 @@ import { listPlans } from '@/server/catalog/plans';
 import type { AppDeps, CallContext } from '@/server/context';
 import { getCustomer } from '@/server/customers/customers';
 import { parseId } from '@/server/http/json';
-import { listInvoices, type InvoiceSummary } from '@/server/invoicing/invoices';
+import { getCustomerBalances } from '@/server/invoicing/customer-balance';
+import { listInvoices, type InvoiceSummary } from '@/server/invoicing/invoice-queries';
 import { getPaymentMethodStatus } from '@/server/payments/accounts';
 import { getCurrentUsage, type CurrentUsage } from '@/server/usage/current-usage';
 import { ActionButton } from '@/ui/action-button';
@@ -27,10 +28,11 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
   const customer = await orNotFound(
     (async () => getCustomer(deps, call, parseId(customerId, 'Customer')))(),
   );
-  const [usage, invoices, method] = await Promise.all([
+  const [usage, invoices, method, balances] = await Promise.all([
     getCurrentUsage(deps, call, customer.id),
     listInvoices(deps, call, { customerId: customer.id, limit: INVOICES_SHOWN }),
     getPaymentMethodStatus(deps, call, customer.id),
+    getCustomerBalances(deps, call, customer.id),
   ]);
   const canWrite = can(call.actor, 'customers:write');
   const otherPlans = usage && canWrite ? await listPlansToChangeTo(deps, call, usage) : [];
@@ -68,6 +70,12 @@ export default async function CustomerPage({ params }: PageProps<'/customers/[cu
             ? `Saved on ${formatDate(method.savedAt)}. Invoices are charged automatically.`
             : 'None saved. Invoices cannot be collected yet.'}
         </p>
+        {balances.map(({ currency, amountMinor }) => (
+          <p key={currency}>
+            Balance: {formatMoney(amountMinor, currency)}. It is used for the next invoices before
+            anything is charged.
+          </p>
+        ))}
         {canWrite && (
           <ActionButton
             action={startPaymentSetupAction.bind(null, customer.id)}

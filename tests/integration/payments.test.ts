@@ -8,7 +8,8 @@ import {
   findDueCollections,
   findUnsettledAttempts,
 } from '@/server/invoicing/billing-run';
-import { getInvoice, voidInvoice } from '@/server/invoicing/invoices';
+import { getInvoice } from '@/server/invoicing/invoice-queries';
+import { voidInvoice } from '@/server/invoicing/invoices';
 import { collectInvoice, resumeAttempt } from '@/server/payments/collect';
 import { completeFakeSetup } from '@/server/payments/fake-checkout';
 import { signFakeEvent, type FakeEvent } from '@/server/payments/fake-provider';

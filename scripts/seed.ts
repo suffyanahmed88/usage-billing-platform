@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createApiKey } from '@/server/auth/api-keys';
 import { hashPassword } from '@/server/auth/password';
 import { createMeter } from '@/server/catalog/meters';
@@ -7,6 +8,8 @@ import { createCustomer } from '@/server/customers/customers';
 import { changePlan, createSubscription } from '@/server/customers/subscriptions';
 import { createDeps } from '@/server/deps';
 import { billSubscription, findDueCollections } from '@/server/invoicing/billing-run';
+import { createCreditNote } from '@/server/invoicing/credit-notes';
+import { listInvoices, getInvoice } from '@/server/invoicing/invoice-queries';
 import { startPaymentSetup } from '@/server/payments/accounts';
 import { collectInvoice } from '@/server/payments/collect';
 import { completeFakeSetup } from '@/server/payments/fake-checkout';
@@ -181,6 +184,8 @@ async function seed(): Promise<void> {
     }
   }
 
+  await creditPaidInvoice(call);
+
   const { key } = await createApiKey(deps, call, { name: 'Demo ingestion key' });
   print(`Created "${ORGANIZATION}". All data is fictional.
 
@@ -191,6 +196,20 @@ Sign in with password "${PASSWORD}" as:
 
 API key for usage ingestion (shown once):
   ${key}`);
+}
+
+/** The newest paid invoice gets a credit, which leaves the customer with a balance. */
+async function creditPaidInvoice(call: CallContext): Promise<void> {
+  const { items } = await listInvoices(deps, call, { limit: 100 });
+  const paid = items.find((invoice) => invoice.paymentStatus === 'paid');
+  if (!paid) throw new Error('expected a paid invoice');
+  const [baseFee] = (await getInvoice(deps, call, paid.id)).lines;
+  if (!baseFee) throw new Error('expected an invoice line');
+  await createCreditNote(deps, call, paid.id, {
+    idempotencyKey: randomUUID(),
+    reason: 'Two days without service',
+    lines: [{ invoiceLineId: baseFee.id, amountMinor: 640n }],
+  });
 }
 
 async function createTeam(): Promise<CallContext> {

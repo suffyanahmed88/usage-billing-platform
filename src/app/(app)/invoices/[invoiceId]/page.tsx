@@ -1,15 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { can } from '@/domain/access';
 import { formatMinorDecimal, formatMoney } from '@/domain/money/money';
 import { parseId } from '@/server/http/json';
-import { getInvoice, type Invoice, type InvoiceLine } from '@/server/invoicing/invoices';
+import { getInvoice, type Invoice, type InvoiceLine } from '@/server/invoicing/invoice-queries';
 import { ActionButton } from '@/ui/action-button';
 import { formatDate, formatQuantity } from '@/ui/format';
 import { orNotFound, requireSession } from '@/ui/session';
 import { PaymentStatusBadge } from '@/ui/status-badge';
 import { DataTable } from '@/ui/table';
 import { collectInvoiceAction } from './actions';
+import { CreditNoteForm } from './credit-note-form';
 
 export const metadata: Metadata = { title: 'Invoice' };
 
@@ -99,6 +101,7 @@ export default async function InvoicePage({ params }: PageProps<'/invoices/[invo
               </th>
               <td className="number">{formatMoney(invoice.totalMinor, invoice.currency)}</td>
             </tr>
+            {invoice.status === 'finalized' && <SettlementRows invoice={invoice} />}
           </tfoot>
         </DataTable>
         <p className="muted small">Amounts exclude tax. This demo does not calculate taxes.</p>
@@ -118,7 +121,96 @@ export default async function InvoicePage({ params }: PageProps<'/invoices/[invo
             )}
         </section>
       )}
+      {invoice.status === 'finalized' && (
+        <CreditNotes
+          invoice={invoice}
+          canIssue={can(call.actor, 'invoices:write') && invoice.paymentStatus !== 'processing'}
+        />
+      )}
     </>
+  );
+}
+
+/** How the total was settled. The amounts always add up to what is outstanding. */
+function SettlementRows({ invoice }: { invoice: Invoice }) {
+  const rows: [string, bigint][] = [
+    ['Credited', -invoice.creditedMinor],
+    ['Paid from customer balance', -invoice.fromBalanceMinor],
+    ['Paid', -invoice.paidMinor],
+    ['Moved to customer balance', invoice.toBalanceMinor],
+  ];
+  return (
+    <>
+      {rows
+        .filter(([, amount]) => amount !== 0n)
+        .map(([label, amount]) => (
+          <tr key={label}>
+            <td colSpan={2}>{label}</td>
+            <td className="number">{formatMoney(amount, invoice.currency)}</td>
+          </tr>
+        ))}
+      <tr>
+        <th scope="row" colSpan={2}>
+          Outstanding
+        </th>
+        <td className="number">{formatMoney(invoice.outstandingMinor, invoice.currency)}</td>
+      </tr>
+    </>
+  );
+}
+
+function CreditNotes({ invoice, canIssue }: { invoice: Invoice; canIssue: boolean }) {
+  const credited = new Map<string, bigint>();
+  for (const { invoiceLineId, amountMinor } of invoice.creditNotes.flatMap((note) => note.lines)) {
+    credited.set(invoiceLineId, (credited.get(invoiceLineId) ?? 0n) + amountMinor);
+  }
+  const creditable = invoice.lines
+    .map((line) => ({ line, left: line.amountMinor - (credited.get(line.id) ?? 0n) }))
+    .filter(({ left }) => left > 0n);
+  const key = randomUUID();
+  return (
+    <section className="card" aria-labelledby="credits-heading">
+      <h2 id="credits-heading">Credit notes</h2>
+      {invoice.creditNotes.length === 0 ? (
+        <p className="muted">None. A credit note corrects this invoice without changing it.</p>
+      ) : (
+        <DataTable label="Credit notes">
+          <thead>
+            <tr>
+              <th scope="col">Number</th>
+              <th scope="col">Issued (UTC)</th>
+              <th scope="col">Reason</th>
+              <th scope="col" className="number">
+                Amount
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoice.creditNotes.map((note) => (
+              <tr key={note.id}>
+                <th scope="row">{note.number}</th>
+                <td>{formatDate(note.issuedAt)}</td>
+                <td>{note.reason}</td>
+                <td className="number">{formatMoney(note.totalMinor, invoice.currency)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      )}
+      {canIssue && creditable.length > 0 && (
+        <CreditNoteForm
+          key={key}
+          idempotencyKey={key}
+          invoiceId={invoice.id}
+          currency={invoice.currency}
+          lines={creditable.map(({ line, left }) => ({
+            id: line.id,
+            label: [line.description, coverage(line, invoice)].filter(Boolean).join(', '),
+            available: formatMoney(left, invoice.currency),
+          }))}
+        />
+      )}
+    </section>
   );
 }
 
@@ -169,17 +261,19 @@ function PaymentPanel({ invoice, now }: { invoice: Invoice; now: Date }) {
   );
 }
 
+/** The plan and dates of a line that covers only part of the period, after a plan change. */
+function coverage(line: InvoiceLine, invoice: Invoice): string | null {
+  if (line.serviceStart <= invoice.periodStart && line.serviceEnd >= invoice.periodEnd) return null;
+  return `${line.planName}, ${formatDate(line.serviceStart)} to ${formatDate(line.serviceEnd)}`;
+}
+
 function LineDetails({ line, invoice }: { line: InvoiceLine; invoice: Invoice }) {
   const { currency } = invoice;
   const { proratedFromMinor, tiers, lateQuantity } = line.details;
-  const coversPart = line.serviceStart > invoice.periodStart || line.serviceEnd < invoice.periodEnd;
+  const covered = coverage(line, invoice);
   return (
     <div className="muted small">
-      {coversPart && (
-        <div>
-          {line.planName}, {formatDate(line.serviceStart)} to {formatDate(line.serviceEnd)}
-        </div>
-      )}
+      {covered && <div>{covered}</div>}
       {proratedFromMinor && (
         <div>Prorated from {formatMoney(BigInt(proratedFromMinor), currency)} per period</div>
       )}

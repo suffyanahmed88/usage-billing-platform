@@ -158,7 +158,8 @@ table ul {
   color: var(--muted);
   font-size: 0.8125rem;
 }
-.badge[data-status='paid'] {
+.badge[data-status='paid'],
+.badge[data-status='credited'] {
   color: var(--ok);
 }
 .badge[data-status='void'],
@@ -214,6 +215,12 @@ fieldset {
 legend {
   padding: 0 0.5rem;
   font-weight: 600;
+}
+
+summary {
+  padding: 0.75rem 0;
+  color: var(--accent);
+  cursor: pointer;
 }
 
 .choice {

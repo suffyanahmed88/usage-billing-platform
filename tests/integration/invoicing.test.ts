@@ -9,12 +9,8 @@ import {
   findDueSubscriptions,
 } from '@/server/invoicing/billing-run';
 import { closeDuePeriod } from '@/server/invoicing/close-period';
-import {
-  finalizeInvoice,
-  getInvoice,
-  listInvoices,
-  voidInvoice,
-} from '@/server/invoicing/invoices';
+import { getInvoice, listInvoices } from '@/server/invoicing/invoice-queries';
+import { finalizeInvoice, voidInvoice } from '@/server/invoicing/invoices';
 import { startBillingWorker } from '@/worker/billing-worker';
 import { createTestApp } from '../support/app';
 import { createBillingFixture, type BillingFixture } from '../support/billing';

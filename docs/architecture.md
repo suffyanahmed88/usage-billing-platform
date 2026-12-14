@@ -60,23 +60,30 @@ erDiagram
   customers ||--o{ payment_accounts : "known to provider as"
   invoices ||--o| invoice_collections : "retry schedule"
   invoices ||--o{ payment_attempts : "collected by"
+  invoices ||--o{ credit_notes : "corrected by"
+  credit_notes ||--|{ credit_note_lines : contains
+  invoice_lines ||--o{ credit_note_lines : "credited by"
+  customers ||--o{ customer_balance_entries : "balance from"
 ```
 
 Rules that the database enforces, whatever the application does:
 
-| Rule                                                              | Mechanism                                                     |
-| ----------------------------------------------------------------- | ------------------------------------------------------------- |
-| Rows are visible only to their organisation                       | Row-level security on every tenant table                      |
-| A row cannot reference another organisation's row                 | Foreign keys that include `organization_id`                   |
-| Published plan versions and their prices never change             | Triggers                                                      |
-| One usage event per client event ID                               | Primary key `(organization_id, event_id)`                     |
-| One active subscription per customer                              | Partial unique index                                          |
-| One invoice per subscription and period                           | Unique key `(organization_id, subscription_id, period_start)` |
-| Finalised invoices are frozen and match their lines               | Triggers on `invoices` and `invoice_lines`                    |
-| One live payment attempt per invoice                              | Partial unique index                                          |
-| Successful payments never change; a paid invoice cannot be voided | Triggers                                                      |
-| A webhook event is applied once                                   | Primary key `(provider, event_id)`                            |
-| Usage events, plan changes and the audit log are append-only      | The application role has no update or delete grant            |
+| Rule                                                                                | Mechanism                                                     |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Rows are visible only to their organisation                                         | Row-level security on every tenant table                      |
+| A row cannot reference another organisation's row                                   | Foreign keys that include `organization_id`                   |
+| Published plan versions and their prices never change                               | Triggers                                                      |
+| One usage event per client event ID                                                 | Primary key `(organization_id, event_id)`                     |
+| One active subscription per customer                                                | Partial unique index                                          |
+| One invoice per subscription and period                                             | Unique key `(organization_id, subscription_id, period_start)` |
+| Finalised invoices are frozen and match their lines                                 | Triggers on `invoices` and `invoice_lines`                    |
+| Credits never exceed an invoice line, and a credit note equals the sum of its lines | Triggers                                                      |
+| Credit notes and balance entries never change, and a balance is never negative      | Triggers                                                      |
+| A payment attempt collects exactly the outstanding amount                           | Trigger                                                       |
+| One live payment attempt per invoice                                                | Partial unique index                                          |
+| Successful payments never change; a paid invoice cannot be voided                   | Triggers                                                      |
+| A webhook event is applied once                                                     | Primary key `(provider, event_id)`                            |
+| Usage events, plan changes and the audit log are append-only                        | The application role has no update or delete grant            |
 
 ## Tenant isolation
 
@@ -120,7 +127,8 @@ a later sweep finds the draft.
 
 **Numbers have no gaps.** The per-organisation counter is updated in the transaction that finalises the invoice,
 so a rollback returns the number. Finalisation within one organisation is therefore serialised. It is a separate
-short transaction, so the counter is not locked while usage is summed. Voided invoices keep their number.
+short transaction, so the counter is not locked while usage is summed. Voided invoices keep their number. Credit notes
+have their own series with the same rule.
 
 Lock order is always customer, subscription, invoice, counter.
 
@@ -144,7 +152,8 @@ sequenceDiagram
   V-->>P: signed webhook, same function, any order, once per event ID
 ```
 
-The payment status is never stored on the invoice. The view `invoice_balances` derives it:
+The payment status is never stored on the invoice. The view `invoice_balances` derives it, together with the
+outstanding amount, from payments, credits and the customer's balance:
 
 | Status           | Meaning                                                       |
 | ---------------- | ------------------------------------------------------------- |
@@ -152,6 +161,7 @@ The payment status is never stored on the invoice. The view `invoice_balances` d
 | `processing`     | An attempt has no known outcome. No other attempt can start   |
 | `payment_failed` | The latest attempt failed. Automatic retries may still follow |
 | `paid`           | Nothing is outstanding                                        |
+| `credited`       | The whole invoice was credited                                |
 
 **Retries after a decline** follow 1, 3, 5 and 7 days later, so there are at most five automatic attempts. After that
 the invoice waits for a person or for a new payment method, which starts the schedule again. Owners and admins can
@@ -159,6 +169,13 @@ collect at any time.
 
 **Provider downtime is not a decline.** It does not use up a retry. [ADR 0003](adr/0003-payments-without-double-charging.md)
 explains the design and what it leaves open.
+
+## Corrections
+
+A credit note reduces what is owed on an invoice. What the customer has already paid beyond that goes to the customer's
+balance, which pays later invoices when they are finalised. Nothing is refunded. Credits and payments both lock the
+invoice, and a credit is refused while a payment is in progress, so a payment always collects the right amount.
+[ADR 0004](adr/0004-credit-notes-and-customer-balance.md) explains the rules.
 
 ## Billing rules
 
@@ -248,7 +265,7 @@ because unlimited password guessing is worse than a short outage.
 ## Trade-offs to know about
 
 - **Late usage is billed at the open period's prices and tiers.** Recalculating the closed period would be more exact,
-  but needs correction documents, which are planned together with credit notes.
+  but would mean a credit note and a new charge whenever an event arrives late.
 - **Billing in arrears** keeps an invoice a pure function of period, prices and usage. Businesses that want fixed
   fees in advance are not served yet.
 - **`usage_events` is one unpartitioned table without retention.** Global uniqueness of event IDs depends on it. Large

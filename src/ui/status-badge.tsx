@@ -1,4 +1,4 @@
-import type { PaymentStatus } from '@/server/invoicing/invoices';
+import type { PaymentStatus } from '@/server/invoicing/invoice-queries';
 
 const LABELS: Record<PaymentStatus, string> = {
   draft: 'Draft',
@@ -7,6 +7,7 @@ const LABELS: Record<PaymentStatus, string> = {
   processing: 'Processing',
   payment_failed: 'Payment failed',
   paid: 'Paid',
+  credited: 'Credited',
 };
 
 export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {

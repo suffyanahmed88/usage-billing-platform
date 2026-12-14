@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { readQuery } from '@/server/http/json';
 import { json, sessionRoute } from '@/server/http/route';
-import { listInvoices } from '@/server/invoicing/invoices';
+import { listInvoices } from '@/server/invoicing/invoice-queries';
 import { pageRequestSchema } from '@/server/pagination';
 
 const querySchema = pageRequestSchema.extend({ customerId: z.uuid().optional() });

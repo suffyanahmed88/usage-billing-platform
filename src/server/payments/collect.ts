@@ -4,6 +4,7 @@ import { conflict } from '@/domain/errors';
 import { parseCurrency } from '@/domain/money/money';
 import { recordAudit, type AppDeps, type CallContext } from '../context';
 import { withTenant, type TenantScope } from '../db/tenant';
+import { moveSurplusToBalance } from '../invoicing/customer-balance';
 import { lockInvoice } from '../invoicing/invoices';
 import { findAccount } from './accounts';
 import { ProviderRejectedError, ProviderUnavailableError, type ChargeState } from './provider';
@@ -190,7 +191,8 @@ export type ApplyResult = 'applied' | 'ignored' | 'needs_review';
 /**
  * Records what the provider says about a charge, from an API answer or a webhook, in any order and any
  * number of times. A success is final. A success reported after a failure is believed, because money
- * moved, unless another attempt may also have taken money: then a person has to look.
+ * moved, unless another attempt may also have taken money: then a person has to look. If the invoice was
+ * credited in the meantime, the surplus goes to the customer's balance.
  */
 export async function applyChargeState(
   scope: TenantScope,
@@ -279,6 +281,7 @@ export async function applyChargeState(
       await update
         .set({ status: 'succeeded', failure_code: null, settled_at: now, next_check_at: null })
         .execute();
+      await moveSurplusToBalance(scope, invoice, { paymentAttemptId: attemptId }, now);
       await setNextAttempt(scope, invoice.id, null);
       await recordAudit(scope, call, {
         action: 'payment.succeeded',
@@ -302,7 +305,7 @@ async function scheduleRetry(scope: TenantScope, invoiceId: string, now: Date): 
   await setNextAttempt(scope, invoiceId, nextCollectionAttempt(failed, now));
 }
 
-async function setNextAttempt(
+export async function setNextAttempt(
   { tx, organizationId }: TenantScope,
   invoiceId: string,
   nextAttemptAt: Date | null,
