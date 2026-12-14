@@ -5,14 +5,8 @@ import type { DB } from './schema';
 export type Database = Kysely<DB>;
 
 /** Bigint columns become `bigint`, not strings. Numerics stay exact decimal strings. */
-const types: pg.CustomTypesConfig = {
-  getTypeParser: ((oid: number, format?: 'text' | 'binary') => {
-    if (oid === (pg.types.builtins.INT8 as number) && format !== 'binary') {
-      return (value: string) => BigInt(value);
-    }
-    return pg.types.getTypeParser(oid, format);
-  }) as pg.CustomTypesConfig['getTypeParser'],
-};
+const types = new pg.TypeOverrides();
+types.setTypeParser(pg.types.builtins.INT8, (value) => BigInt(value));
 
 export interface DatabaseOptions {
   connectionString: string;

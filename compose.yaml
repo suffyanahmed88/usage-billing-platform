@@ -4,7 +4,7 @@ name: usagebilling
 services:
   postgres:
     image: postgres:18-alpine
-    command: postgres -c shared_buffers=64MB -c max_connections=60
+    command: postgres -c shared_buffers=64MB
     environment:
       POSTGRES_USER: billing
       POSTGRES_PASSWORD: billing_dev_password

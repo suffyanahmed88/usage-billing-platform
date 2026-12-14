@@ -1,10 +1,11 @@
 import { defineConfig } from 'vitest/config';
+import { TEST_DATABASE_URL, TEST_REDIS_URL } from './tests/support/config.ts';
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
-    // Small on purpose: integration tests share one Postgres with a bounded connection limit.
-    maxWorkers: 2,
+    // Integration tests share one Postgres, so workers x pool size must stay below its 100 connections.
+    maxWorkers: 4,
     projects: [
       {
         extends: true,
@@ -18,6 +19,14 @@ export default defineConfig({
           environment: 'node',
           globalSetup: ['tests/support/global-setup.ts'],
           testTimeout: 20_000,
+          // Route handlers read the real configuration, so it must point at the test services.
+          env: {
+            APP_ENV: 'test',
+            APP_ORIGIN: 'http://localhost:3200',
+            DATABASE_URL: TEST_DATABASE_URL,
+            REDIS_URL: TEST_REDIS_URL,
+            LOG_LEVEL: 'silent',
+          },
         },
       },
     ],
