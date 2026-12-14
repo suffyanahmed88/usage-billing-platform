@@ -33,6 +33,16 @@ export interface AuditLog {
   request_id: string;
 }
 
+export interface Customers {
+  created_at: Generated<Date>;
+  email: string | null;
+  external_id: string;
+  id: Generated<string>;
+  name: string;
+  organization_id: string;
+  usage_closed_through: Date | null;
+}
+
 export interface Memberships {
   created_at: Generated<Date>;
   organization_id: string;
@@ -91,6 +101,31 @@ export interface Sessions {
   user_id: string;
 }
 
+export interface Subscriptions {
+  anchor: Date;
+  created_at: Generated<Date>;
+  customer_id: string;
+  ends_at: Date | null;
+  id: Generated<string>;
+  organization_id: string;
+  period_end: Date;
+  period_index: Generated<number>;
+  period_start: Date;
+  plan_version_id: string;
+  status: Generated<string>;
+}
+
+export interface UsageEvents {
+  attributed_at: Date;
+  customer_id: string;
+  event_id: string;
+  meter_id: string;
+  occurred_at: Date;
+  organization_id: string;
+  quantity: string;
+  received_at: Date;
+}
+
 export interface Users {
   created_at: Generated<Date>;
   email: string;
@@ -102,6 +137,7 @@ export interface Users {
 export interface DB {
   api_keys: ApiKeys;
   audit_log: AuditLog;
+  customers: Customers;
   memberships: Memberships;
   meters: Meters;
   organizations: Organizations;
@@ -109,5 +145,7 @@ export interface DB {
   plans: Plans;
   prices: Prices;
   sessions: Sessions;
+  subscriptions: Subscriptions;
+  usage_events: UsageEvents;
   users: Users;
 }
