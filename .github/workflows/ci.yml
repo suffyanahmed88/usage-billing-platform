@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: billing
+          # Exists only inside this job.
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: usage_billing
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U billing -d usage_billing"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://billing:ci_only_password@localhost:5432/usage_billing
+      TEST_DATABASE_URL: postgres://billing:ci_only_password@localhost:5432/usage_billing_test
+      TEST_REDIS_URL: redis://localhost:6379/1
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Migrate an empty database
+        run: npm run db:migrate
+      - name: Check that the generated database types are current
+        run: npm run db:types && git diff --exit-code src/server/db/schema.ts
+      - run: npm test
+      - run: npm run build
