@@ -19,6 +19,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "vitest run --project unit",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "db:types": "node --env-file-if-exists=.env node_modules/kysely-codegen/dist/cli/bin.js",
     "test:integration": "vitest run --project integration",
     "test": "vitest run"

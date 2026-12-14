@@ -1,12 +1,18 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import type { Role } from '@/domain/access';
 import { AppError } from '@/domain/errors';
 import type { AppDeps } from '../context';
 import { enforceRateLimit } from '../redis/rate-limit';
-import { hashPassword, verifyPassword } from './password';
+import { hashPassword, MAX_PASSWORD_LENGTH, verifyPassword } from './password';
 import { hashToken, randomToken } from './tokens';
 
 export const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+
+export const signInSchema = z.strictObject({
+  email: z.string().min(1).max(320),
+  password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+});
 
 export interface Session {
   userId: string;
@@ -24,7 +30,7 @@ let decoyHash: Promise<string> | undefined;
  */
 export async function signIn(
   deps: AppDeps,
-  input: { email: string; password: string },
+  input: z.infer<typeof signInSchema>,
 ): Promise<{ token: string; expiresAt: Date }> {
   const email = input.email.trim().toLowerCase();
   await enforceRateLimit(deps.redis, {

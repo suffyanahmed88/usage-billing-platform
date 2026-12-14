@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { authorize } from '@/domain/access';
 import { AppError, notFound } from '@/domain/errors';
 import { recordAudit, type AppDeps, type CallContext } from '../context';
@@ -6,6 +7,8 @@ import { hashToken, randomToken } from './tokens';
 
 const KEY_PREFIX = 'ubp_';
 const MAX_LISTED_KEYS = 100;
+
+export const createApiKeySchema = z.strictObject({ name: z.string().trim().min(1).max(100) });
 
 export interface ApiKeySummary {
   id: string;
@@ -20,7 +23,7 @@ export interface ApiKeySummary {
 export async function createApiKey(
   deps: AppDeps,
   call: CallContext,
-  input: { name: string },
+  input: z.infer<typeof createApiKeySchema>,
 ): Promise<{ id: string; key: string }> {
   authorize(call.actor, 'api_keys:manage');
   const key = `${KEY_PREFIX}${randomToken()}`;

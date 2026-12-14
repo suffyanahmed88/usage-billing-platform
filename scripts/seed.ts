@@ -1,0 +1,184 @@
+import { createApiKey } from '@/server/auth/api-keys';
+import { hashPassword } from '@/server/auth/password';
+import { createMeter } from '@/server/catalog/meters';
+import { createPlan } from '@/server/catalog/plans';
+import type { AppDeps, CallContext } from '@/server/context';
+import { createCustomer } from '@/server/customers/customers';
+import { createSubscription } from '@/server/customers/subscriptions';
+import { createDeps } from '@/server/deps';
+import { billSubscription } from '@/server/invoicing/billing-run';
+import { ingestUsage } from '@/server/usage/ingest';
+
+/**
+ * Fills an empty database with invented data, going through the same services as real traffic. The
+ * clock starts 75 days ago and moves forward, so the demo has closed periods and finalised invoices.
+ */
+const ORGANIZATION = 'Acme Analytics (demo)';
+const PASSWORD = 'demo-password-only';
+const HISTORY_DAYS = 75;
+const DAY_MS = 86_400_000;
+
+const base = createDeps('worker');
+let now = new Date(Date.now() - HISTORY_DAYS * DAY_MS);
+const deps: AppDeps = { ...base, now: () => now };
+
+try {
+  if (deps.env.APP_ENV === 'production') {
+    throw new Error('Refusing to add demo data: APP_ENV is production.');
+  }
+  const existing = await deps.db
+    .selectFrom('organizations')
+    .select('id')
+    .where('name', '=', ORGANIZATION)
+    .executeTakeFirst();
+  if (existing) print('Demo data already exists. Nothing to do.');
+  else await seed();
+} finally {
+  await deps.db.destroy();
+  await deps.redis.quit();
+}
+
+function print(text: string): void {
+  process.stdout.write(`${text}\n`);
+}
+
+async function seed(): Promise<void> {
+  const call = await createTeam();
+  const [apiCalls, storage] = [
+    await createMeter(deps, call, { key: 'api_calls', name: 'API calls', unit: 'call' }),
+    await createMeter(deps, call, { key: 'storage_gb', name: 'Storage', unit: 'GB' }),
+  ];
+  const starter = await createPlan(deps, call, {
+    name: 'Starter',
+    currency: 'USD',
+    interval: 'month',
+    prices: [
+      { name: 'Base fee', pricing: { model: 'flat', amount: '1900' } },
+      {
+        name: 'API calls',
+        meterId: apiCalls.id,
+        pricing: { model: 'per_unit', unitAmount: '0.04' },
+      },
+    ],
+  });
+  const scale = await createPlan(deps, call, {
+    name: 'Scale',
+    currency: 'USD',
+    interval: 'month',
+    prices: [
+      { name: 'Base fee', pricing: { model: 'flat', amount: '9900' } },
+      {
+        name: 'API calls',
+        meterId: apiCalls.id,
+        pricing: {
+          model: 'graduated',
+          tiers: [
+            { upTo: '100000', unitAmount: '0', flatAmount: '0' },
+            { upTo: '500000', unitAmount: '0.03', flatAmount: '0' },
+            { upTo: null, unitAmount: '0.015', flatAmount: '0' },
+          ],
+        },
+      },
+      {
+        name: 'Storage',
+        meterId: storage.id,
+        pricing: { model: 'per_unit', unitAmount: '2.3' },
+      },
+    ],
+  });
+
+  const customers = [
+    { externalId: 'northwind', name: 'Northwind Demo Ltd', plan: scale, dailyCalls: 14_000 },
+    { externalId: 'contoso', name: 'Contoso Demo Inc', plan: starter, dailyCalls: 2_100 },
+    { externalId: 'fabrikam', name: 'Fabrikam Demo GmbH', plan: starter, dailyCalls: 600 },
+  ];
+  const subscriptions: string[] = [];
+  for (const { externalId, name, plan } of customers) {
+    const email = `billing@${externalId}.example.test`;
+    const customer = await createCustomer(deps, call, { externalId, name, email });
+    const { id } = await createSubscription(deps, call, {
+      customerId: customer.id,
+      planVersionId: plan.latestVersion.id,
+    });
+    subscriptions.push(id);
+  }
+  await createCustomer(deps, call, { externalId: 'tailspin', name: 'Tailspin Demo (no plan)' });
+
+  for (let day = 0; day < HISTORY_DAYS; day++) {
+    now = new Date(now.getTime() + DAY_MS);
+    await ingestUsage(
+      deps,
+      { ...call, actor: { type: 'system', id: 'seed' } },
+      customers.flatMap(({ externalId, dailyCalls }, index) => {
+        // A repeatable pattern, so every run of the seed creates the same amounts.
+        const calls = Math.round(dailyCalls * (0.7 + ((day * 7 + index * 3) % 10) / 15));
+        const event = { customerId: externalId, occurredAt: now };
+        return [
+          {
+            ...event,
+            eventId: `seed-${externalId}-calls-${day}`,
+            meter: 'api_calls',
+            quantity: String(calls),
+          },
+          {
+            ...event,
+            eventId: `seed-${externalId}-storage-${day}`,
+            meter: 'storage_gb',
+            quantity: `${3 + (day % 4)}.25`,
+          },
+        ];
+      }),
+    );
+    for (const id of subscriptions) await billSubscription(deps, call, id);
+  }
+
+  const { key } = await createApiKey(deps, call, { name: 'Demo ingestion key' });
+  print(`Created "${ORGANIZATION}". All data is fictional.
+
+Sign in with password "${PASSWORD}" as:
+  owner@example.test    full access
+  admin@example.test    everything except API keys
+  member@example.test   read only
+
+API key for usage ingestion (shown once):
+  ${key}`);
+}
+
+async function createTeam(): Promise<CallContext> {
+  const passwordHash = await hashPassword(PASSWORD);
+  return deps.db.transaction().execute(async (tx) => {
+    const organization = await tx
+      .insertInto('organizations')
+      .values({ name: ORGANIZATION })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const users = await tx
+      .insertInto('users')
+      .values(
+        (['owner', 'admin', 'member'] as const).map((role) => ({
+          email: `${role}@example.test`,
+          name: `Demo ${role}`,
+          password_hash: passwordHash,
+        })),
+      )
+      .returning(['id', 'email'])
+      .execute();
+    await tx
+      .insertInto('memberships')
+      .values(
+        users.map((user) => ({
+          organization_id: organization.id,
+          user_id: user.id,
+          role: user.email.slice(0, user.email.indexOf('@')),
+        })),
+      )
+      .execute();
+    const owner = users.find((user) => user.email.startsWith('owner'));
+    if (!owner) throw new Error('owner was not created');
+    return {
+      organizationId: organization.id,
+      actor: { type: 'user', id: owner.id, role: 'owner' },
+      requestId: 'seed',
+    };
+  });
+}
