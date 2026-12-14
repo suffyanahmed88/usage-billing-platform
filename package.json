@@ -9,9 +9,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "next dev --port 3200",
+    "dev": "next dev --hostname 127.0.0.1 --port 3200",
     "build": "next build",
-    "start": "next start --port 3200",
+    "start": "next start --hostname 127.0.0.1 --port 3200",
     "worker": "tsx --env-file-if-exists=.env src/worker/main.ts",
     "lint": "next typegen && eslint . --max-warnings 0",
     "format": "prettier --write .",

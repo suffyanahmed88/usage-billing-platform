@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   typedRoutes: true,
+  // Otherwise `next dev` writes an AGENTS.md into the repository.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   headers: () => Promise.resolve([{ source: '/:path*', headers: securityHeaders }]),
 };
 
