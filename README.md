@@ -34,6 +34,8 @@ Built with Next.js, TypeScript, PostgreSQL and Redis.
 - **Interface:** sign-in, plan list and creation, customer pages with live usage, estimated charges and invoices, and
   payment history per invoice.
 
+![Revenue page with fictional demo data](docs/screenshots/revenue.png)
+
 Start with [docs/architecture.md](docs/architecture.md) for the data model, concurrency design, billing rules and limits.
 The decision records cover the [data layer](docs/adr/0001-sql-first-data-layer-with-row-level-security.md),
 [money](docs/adr/0002-exact-money-and-one-rounding-point.md),
@@ -189,8 +191,11 @@ Stop the containers with `docker compose down`. Add `-v` to delete the data too.
 
 None of this exists yet.
 
-1. **Interface:** email delivery and member management.
-2. **Operations:** container images, metrics, tracing, dependency updates, end-to-end tests and a load test.
+1. **Member management:** invitations, role changes and removal, keeping at least one owner. Not started in this
+   repository yet.
+2. **Email delivery** for portal sign-in links.
+3. **Operations:** container images with one-command start, metrics endpoint, secret scan, dependency audit and update
+   configuration, an end-to-end browser test, runbook, threat model, tracing and a load test.
 
 ## License
 
