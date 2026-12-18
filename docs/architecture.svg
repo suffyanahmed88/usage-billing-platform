@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">
+  <title>Usage Billing Platform architecture</title>
+  <desc>Three kinds of callers reach one Next.js codebase that runs as a web process and a worker process. Both use the same services and pure billing rules. PostgreSQL is the source of truth with row-level security, Redis holds the job queue and rate limits, and payments go to a fake provider or a Stripe test-mode adapter.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="720" rx="18" fill="#ffffff"/>
+
+  <text x="40" y="56" font-size="26" font-weight="700" fill="#0f172a">Usage Billing Platform</text>
+  <text x="40" y="84" font-size="16" fill="#475569">How usage becomes an invoice and a payment</text>
+
+  <!-- Callers -->
+  <g font-size="14" fill="#475569">
+    <rect x="40" y="150" width="250" height="96" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="60" y="186" font-size="18" font-weight="600" fill="#0f172a">Customer's backend</text>
+    <text x="60" y="210">API key · usage events,</text>
+    <text x="60" y="229">up to 500 per request</text>
+
+    <rect x="40" y="300" width="250" height="96" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="60" y="336" font-size="18" font-weight="600" fill="#0f172a">Billing staff</text>
+    <text x="60" y="360">Password sign-in,</text>
+    <text x="60" y="379">owner · admin · member roles</text>
+
+    <rect x="40" y="450" width="250" height="96" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="60" y="486" font-size="18" font-weight="600" fill="#0f172a">Customers</text>
+    <text x="60" y="510">Portal, single-use</text>
+    <text x="60" y="529">sign-in link</text>
+  </g>
+
+  <!-- The application -->
+  <rect x="350" y="120" width="460" height="500" rx="16" fill="#f8fbff" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="370" y="148" font-size="14" font-weight="600" fill="#1d4ed8">ONE CODEBASE, TWO PROCESSES</text>
+
+  <g font-size="14" fill="#334155">
+    <rect x="370" y="166" width="200" height="104" rx="12" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+    <text x="388" y="198" font-size="18" font-weight="600" fill="#0f172a">Web</text>
+    <text x="388" y="222">Next.js pages,</text>
+    <text x="388" y="241">REST API /api/v1,</text>
+    <text x="388" y="260">webhook endpoint</text>
+
+    <rect x="590" y="166" width="200" height="104" rx="12" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+    <text x="608" y="198" font-size="18" font-weight="600" fill="#0f172a">Worker</text>
+    <text x="608" y="222">BullMQ jobs: bill</text>
+    <text x="608" y="241">periods, finalise and</text>
+    <text x="608" y="260">collect, check payments</text>
+
+    <rect x="370" y="320" width="420" height="116" rx="12" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+    <text x="388" y="352" font-size="18" font-weight="600" fill="#0f172a">Services</text>
+    <text x="388" y="376">Transactions, authorisation and the audit log.</text>
+    <text x="388" y="395">Pages and the API call the same services,</text>
+    <text x="388" y="414">so both paths follow the same rules.</text>
+
+    <rect x="370" y="486" width="420" height="116" rx="12" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+    <text x="388" y="518" font-size="18" font-weight="600" fill="#0f172a">Billing rules (pure functions)</text>
+    <text x="388" y="542">Exact decimal money, graduated and volume</text>
+    <text x="388" y="561">pricing, rating, proration, one rounding point.</text>
+    <text x="388" y="580">No database and no clock: easy to test.</text>
+  </g>
+
+  <!-- Arrows inside the app -->
+  <g stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)">
+    <path d="M470 270 V318"/>
+    <path d="M690 270 V318"/>
+    <path d="M580 436 V484"/>
+  </g>
+
+  <!-- Callers to web -->
+  <g stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)">
+    <path d="M290 198 C330 198 330 196 368 196"/>
+    <path d="M290 348 C335 348 335 222 368 222"/>
+    <path d="M290 498 C345 498 345 248 368 248"/>
+  </g>
+
+  <!-- Stores and provider -->
+  <g font-size="14" fill="#475569">
+    <rect x="880" y="150" width="280" height="96" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="900" y="184" font-size="18" font-weight="600" fill="#0f172a">Redis</text>
+    <text x="900" y="208">Job queue for the worker,</text>
+    <text x="900" y="227">rate limits for the web</text>
+
+    <rect x="880" y="276" width="280" height="190" rx="12" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
+    <text x="900" y="310" font-size="18" font-weight="600" fill="#0f172a">PostgreSQL</text>
+    <text x="900" y="332" font-size="14" font-weight="600" fill="#15803d">The source of truth</text>
+    <text x="900" y="358">Row-level security per tenant</text>
+    <text x="900" y="380">Finalised invoices cannot change</text>
+    <text x="900" y="402">Read-only role for the portal</text>
+    <text x="900" y="424">Audit log with request IDs</text>
+    <text x="900" y="446">Migrations only roll forward</text>
+
+    <rect x="880" y="496" width="280" height="124" rx="12" fill="#fff7ed" stroke="#b45309" stroke-width="1.5"/>
+    <text x="900" y="530" font-size="18" font-weight="600" fill="#0f172a">Payment provider</text>
+    <text x="900" y="554">Built-in fake, or an adapter for</text>
+    <text x="900" y="573">Stripe test mode. Charges out,</text>
+    <text x="900" y="592">signed webhooks in. Card data</text>
+    <text x="900" y="611">never reaches this system.</text>
+  </g>
+
+  <g stroke="#475569" stroke-width="1.8" fill="none">
+    <path d="M790 198 H878" marker-end="url(#arrow)"/>
+    <path d="M790 371 H878" marker-end="url(#arrow)"/>
+    <path d="M790 420 C838 420 838 556 878 556" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  </g>
+  <g font-size="13" fill="#475569">
+    <text x="848" y="190" text-anchor="middle">jobs</text>
+    <text x="848" y="363" text-anchor="middle">SQL</text>
+  </g>
+
+  <text x="40" y="680" font-size="14" fill="#475569">Every tenant query runs in a transaction that sets the organisation and switches to a restricted database role.</text>
+</svg>

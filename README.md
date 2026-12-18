@@ -36,6 +36,8 @@ Built with Next.js, TypeScript, PostgreSQL and Redis.
 
 ![Revenue page with fictional demo data](docs/screenshots/revenue.png)
 
+![Architecture: callers reach one Next.js codebase that runs as a web process and a worker, both using the same services and pure billing rules, with PostgreSQL as the source of truth, Redis for jobs and rate limits, and a fake or Stripe test-mode payment provider](docs/architecture.svg)
+
 Start with [docs/architecture.md](docs/architecture.md) for the data model, concurrency design, billing rules and limits.
 The decision records cover the [data layer](docs/adr/0001-sql-first-data-layer-with-row-level-security.md),
 [money](docs/adr/0002-exact-money-and-one-rounding-point.md),
