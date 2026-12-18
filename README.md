@@ -78,7 +78,7 @@ curl http://localhost:3200/api/v1/usage-events \
   -H "Content-Type: application/json" \
   -d "{\"events\":[{
         \"event_id\": \"readme-1\",
-        \"customer_id\": \"northwind\",
+        \"customer_id\": \"customer-a\",
         \"meter\": \"api_calls\",
         \"quantity\": 1500,
         \"occurred_at\": \"$OCCURRED_AT\"
@@ -91,15 +91,15 @@ Send fractional quantities as strings, such as `"1.25"`, because JSON numbers ca
 
 ### Try payments
 
-In the demo data, Northwind has paid, Contoso's payments were declined, and Fabrikam has no payment method. With the
-worker running, open Fabrikam and choose **Add payment method**. The fake provider's page lets you pick how payments
+In the demo data, Customer A has paid, Customer B's payments were declined, and Customer C has no payment method. With the
+worker running, open Customer C and choose **Add payment method**. The fake provider's page lets you pick how payments
 behave: succeed, get declined, take 30 seconds, or succeed while the answer gets lost. The open invoices are
 collected within about a minute.
 
 ### Try the customer portal
 
 Open a customer, choose **Show a sign-in link** and open the link. The customer can also ask for one at
-`/portal/sign-in`, for example as `billing@northwind.example.test`. It then waits on the customer's page for you.
+`/portal/sign-in`, for example as `billing@customer-a.example.test`. It then waits on the customer's page for you.
 
 Sending links by email is **not built**. Outside production the customer's page stands in for the mailbox. With
 `APP_ENV=production` nobody can sign in to the portal until a delivery is added in `src/server/portal/link-delivery.ts`.

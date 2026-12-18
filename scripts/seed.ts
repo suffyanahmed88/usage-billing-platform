@@ -20,7 +20,7 @@ import { ingestUsage } from '@/server/usage/ingest';
  * Fills an empty database with invented data, going through the same services as real traffic. The
  * clock starts 75 days ago and moves forward, so the demo has closed periods and finalised invoices.
  */
-const ORGANIZATION = 'Acme Analytics (demo)';
+const ORGANIZATION = 'Demo Company';
 const PASSWORD = 'demo-password-only';
 const HISTORY_DAYS = 75;
 /** In the second billing period, so one invoice shows proration. */
@@ -107,22 +107,22 @@ async function seed(): Promise<void> {
     paymentMethod?: FakePaymentMethod;
   }[] = [
     {
-      externalId: 'northwind',
-      name: 'Northwind Demo Ltd',
+      externalId: 'customer-a',
+      name: 'Customer A (demo)',
       plan: scale,
       dailyCalls: 14_000,
       paymentMethod: 'pm_fake_success',
     },
     {
-      externalId: 'contoso',
-      name: 'Contoso Demo Inc',
+      externalId: 'customer-b',
+      name: 'Customer B (demo)',
       plan: starter,
       dailyCalls: 2_100,
       paymentMethod: 'pm_fake_declined',
     },
     {
-      externalId: 'fabrikam',
-      name: 'Fabrikam Demo GmbH',
+      externalId: 'customer-c',
+      name: 'Customer C (demo)',
       plan: starter,
       dailyCalls: 600,
       upgradesTo: scale,
@@ -143,7 +143,10 @@ async function seed(): Promise<void> {
       await completeFakeSetup(deps, call.requestId, setupId, paymentMethod);
     }
   }
-  await createCustomer(deps, call, { externalId: 'tailspin', name: 'Tailspin Demo (no plan)' });
+  await createCustomer(deps, call, {
+    externalId: 'customer-d',
+    name: 'Customer D (demo, no plan)',
+  });
 
   for (let day = 0; day < HISTORY_DAYS; day++) {
     now = new Date(now.getTime() + DAY_MS);
